@@ -50,6 +50,8 @@ def main() -> None:
     print(f"customer_id={args.customer_id}")
     print(f"iterations={out.get('iteration', 0)}")
     print(f"stop_reason={out.get('stop_reason', '')}")
+    print(f"planner_source={out.get('planner_source', '')}")
+    print(f"planner_action={out.get('planner_action', {})}")
     print(f"customer_profile={out.get('customer_profile', {})}")
     print(f"txn_profile={out.get('txn_profile', {})}")
     print(f"tool_observations={out.get('tool_observations', [])}")

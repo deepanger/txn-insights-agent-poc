@@ -190,8 +190,9 @@ def _agent_node(state: InvestigationState) -> InvestigationState:
     if state.get("done"):
         return {}
 
+    use_llm = bool(state.get("use_llm", False))
     try:
-        if state.get("use_llm", False):
+        if use_llm:
             action = plan_next_action_with_claude(
                 risk_label=state["risk_label"],
                 customer_id=state["customer_id"],
@@ -205,6 +206,7 @@ def _agent_node(state: InvestigationState) -> InvestigationState:
                 model=state.get("llm_model"),
                 env_file=state.get("env_file", ".env"),
             )
+            planner_source = "llm"
         else:
             action = plan_next_action_mock(
                 allowed_tools=state.get("allowed_tools", []),
@@ -214,7 +216,17 @@ def _agent_node(state: InvestigationState) -> InvestigationState:
                 iteration=state.get("iteration", 0),
                 risk_label_definition=state.get("risk_label_definition", {}),
             )
-    except (LLMConfigError, ValueError, Exception):
+            planner_source = "mock"
+    except (LLMConfigError, ValueError, Exception) as e:
+        if use_llm:
+            return {
+                "done": True,
+                "stop_reason": "llm_planner_error",
+                "last_error": str(e),
+                "planner_source": "llm_error",
+                "planner_action": fallback_finalize(str(e)),
+                "messages": [AIMessage(content=json.dumps(fallback_finalize(str(e))))],
+            }
         action = plan_next_action_mock(
             allowed_tools=state.get("allowed_tools", []),
             customer_id=state["customer_id"],
@@ -223,12 +235,15 @@ def _agent_node(state: InvestigationState) -> InvestigationState:
             iteration=state.get("iteration", 0),
             risk_label_definition=state.get("risk_label_definition", {}),
         )
+        planner_source = "mock_fallback"
 
     if action.get("action") == "finalize":
         final = fallback_finalize(action.get("reason", "planner finalized"))
         return {
             "done": True,
             "stop_reason": final["reason"],
+            "planner_source": planner_source,
+            "planner_action": action,
             "messages": [AIMessage(content=json.dumps(final))],
         }
 
@@ -239,6 +254,8 @@ def _agent_node(state: InvestigationState) -> InvestigationState:
             "done": True,
             "stop_reason": f"tool not allowed: {tool_name}",
             "last_error": f"tool not allowed: {tool_name}",
+            "planner_source": planner_source,
+            "planner_action": action,
             "messages": [AIMessage(content=json.dumps(fallback_finalize("tool not allowed")))],
         }
 
@@ -260,6 +277,8 @@ def _agent_node(state: InvestigationState) -> InvestigationState:
                 "done": True,
                 "stop_reason": "free_sql disabled",
                 "last_error": "free_sql disabled",
+                "planner_source": planner_source,
+                "planner_action": action,
                 "messages": [AIMessage(content=json.dumps(fallback_finalize("free_sql disabled")))],
             }
 
@@ -269,6 +288,8 @@ def _agent_node(state: InvestigationState) -> InvestigationState:
                 "done": True,
                 "stop_reason": f"bad tool args: {reason}",
                 "last_error": reason,
+                "planner_source": planner_source,
+                "planner_action": action,
                 "messages": [AIMessage(content=json.dumps(fallback_finalize(reason)))],
             }
     except ToolRegistryError as e:
@@ -276,6 +297,8 @@ def _agent_node(state: InvestigationState) -> InvestigationState:
             "done": True,
             "stop_reason": str(e),
             "last_error": str(e),
+            "planner_source": planner_source,
+            "planner_action": action,
             "messages": [AIMessage(content=json.dumps(fallback_finalize(str(e))))],
         }
 
@@ -290,7 +313,7 @@ def _agent_node(state: InvestigationState) -> InvestigationState:
             }
         ],
     )
-    return {"messages": [ai_msg]}
+    return {"messages": [ai_msg], "planner_source": planner_source, "planner_action": action}
 
 
 def _observe_node(state: InvestigationState) -> InvestigationState:

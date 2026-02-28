@@ -18,13 +18,13 @@ PLANNER_PROMPT = ChatPromptTemplate.from_messages(
             "human",
             """
 Return one JSON object in one of these forms:
-1) {"action":"tool_call","tool_name":"...","arguments":{...}}
-2) {"action":"finalize","satisfied":true/false,"reason":"..."}
+1) {{"action":"tool_call","tool_name":"...","arguments":{{...}}}}
+2) {{"action":"finalize","satisfied":true/false,"reason":"..."}}
 
 Constraints:
 - tool_name must be one of: {allowed_tools}
 - Keep arguments safe and simple
-- Follow the risk label playbook. Do not skip Step 1 without a strong reason.
+- Use the risk label playbook as guidance, but choose tools based on current evidence.
 
 Context:
 - risk_label: {risk_label}
