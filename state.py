@@ -5,24 +5,26 @@ from typing_extensions import TypedDict
 
 
 class InvestigationState(TypedDict, total=False):
+    # Inputs
     customer_id: str
     risk_label: str
-    tool_name: str
     registry_path: str
     transactions_path: str
-    min_amount: float | None
-    limit: int | None
     use_llm: bool
     llm_model: str | None
     env_file: str
+    max_iterations: int
+    allow_free_sql: bool
 
-    tool_config: dict[str, Any]
+    # Runtime
+    messages: list[Any]
+    iteration: int
+    done: bool
     allowed_tools: list[str]
-    planner_output: dict[str, Any]
-    sql: str
-    columns: list[str]
-    rows: list[tuple[Any, ...]]
+    stop_reason: str
+    last_error: str
 
-    row_count: int
-    sample_txn_ids: list[str]
-    summary: str
+    # Observations and output
+    tool_observations: list[dict[str, Any]]
+    final_summary: str
+    final_txn_ids: list[str]
