@@ -46,47 +46,45 @@ def _get_client() -> Anthropic:
     return Anthropic(api_key=api_key)
 
 
-def plan_tool_call_with_claude(
+def plan_next_action_with_claude(
     *,
     risk_label: str,
     customer_id: str,
     allowed_tools: list[str],
-    selected_tool: str,
-    defaults: dict[str, Any],
+    tool_observations: list[dict[str, Any]],
+    iteration: int,
     model: str | None = None,
     env_file: str = ".env",
 ) -> dict[str, Any]:
     load_env(env_file)
     client = _get_client()
-
     model_name = model or os.getenv("ANTHROPIC_MODEL") or DEFAULT_MODEL
 
     system_prompt = (
-        "You are an AML planner. Return strict JSON only. "
-        "Do not include markdown."
+        "You are an AML ReAct planner. "
+        "Return strict JSON only without markdown. "
+        "Schema: either tool_call or finalize."
     )
 
     user_prompt = f"""
-Given this investigation context, return one JSON object with keys:
-- tool_name (string)
-- params (object)
-- satisfied (boolean)
-- reason (string)
+Return one JSON object in one of these forms:
+1) {{"action":"tool_call","tool_name":"...","arguments":{{...}}}}
+2) {{"action":"finalize","satisfied":true/false,"reason":"..."}}
 
 Constraints:
 - tool_name must be one of: {allowed_tools}
-- prefer selected tool: {selected_tool}
-- keep params conservative and safe
+- Keep arguments safe and simple
 
 Context:
 - risk_label: {risk_label}
 - customer_id: {customer_id}
-- default params: {defaults}
+- iteration: {iteration}
+- prior_observations: {tool_observations[-3:]}
 """.strip()
 
     resp = client.messages.create(
         model=model_name,
-        max_tokens=300,
+        max_tokens=500,
         temperature=0,
         system=system_prompt,
         messages=[{"role": "user", "content": user_prompt}],
@@ -97,26 +95,35 @@ Context:
         if getattr(block, "type", "") == "text":
             text_chunks.append(block.text)
     raw_text = "\n".join(text_chunks)
-    plan = _extract_json(raw_text)
+    action = _extract_json(raw_text)
 
-    if "tool_name" not in plan or "params" not in plan:
-        raise ValueError("invalid planner response: missing tool_name or params")
-
-    if plan["tool_name"] not in allowed_tools:
-        raise ValueError("invalid planner response: tool not allowed")
-
-    if "satisfied" not in plan:
-        plan["satisfied"] = False
-    if "reason" not in plan:
-        plan["reason"] = "planned via Claude"
-
-    return plan
+    if action.get("action") not in {"tool_call", "finalize"}:
+        raise ValueError("invalid planner response: unknown action")
+    if action["action"] == "tool_call":
+        if action.get("tool_name") not in allowed_tools:
+            raise ValueError("invalid planner response: tool not allowed")
+        if not isinstance(action.get("arguments", {}), dict):
+            raise ValueError("invalid planner response: arguments must be object")
+    return action
 
 
-def plan_tool_call_mock(selected_tool: str, defaults: dict[str, Any]) -> dict[str, Any]:
+def plan_next_action_mock(allowed_tools: list[str], customer_id: str, transactions_path: str) -> dict[str, Any]:
+    tool_name = allowed_tools[0] if allowed_tools else "tool_round_amount_txn"
     return {
-        "tool_name": selected_tool,
-        "params": defaults,
+        "action": "tool_call",
+        "tool_name": tool_name,
+        "arguments": {
+            "customer_id": customer_id,
+            "transactions_path": transactions_path,
+            "min_amount": 1000,
+            "limit": 50,
+        },
+    }
+
+
+def fallback_finalize(reason: str) -> dict[str, Any]:
+    return {
+        "action": "finalize",
         "satisfied": False,
-        "reason": "mock planner",
+        "reason": reason,
     }
