@@ -4,6 +4,13 @@ risk_labels:
       - tool_round_amount_txn
       - tool_time_window_txn
       - tool_high_value_txn
+      - tool_counterparty_txn
+      - tool_frequency_summary
+      - tool_daily_agg
+      - tool_in_out_ratio
+      - tool_top_counterparty
+      - tool_recent_spike
+      - tool_linked_pattern
       - tool_sql_query_freeform
   structuring:
     allowed_tools:
@@ -11,6 +18,12 @@ risk_labels:
       - tool_time_window_txn
       - tool_counterparty_txn
       - tool_high_value_txn
+      - tool_frequency_summary
+      - tool_daily_agg
+      - tool_in_out_ratio
+      - tool_top_counterparty
+      - tool_recent_spike
+      - tool_linked_pattern
       - tool_sql_query_freeform
 
 tools:
@@ -91,3 +104,69 @@ tools:
     defaults:
       where_clause: "direction = 'out' AND amount >= 5000"
       limit: 100
+
+  tool_frequency_summary:
+    kind: template_sql
+    template: templates/frequency_summary.sql
+    investigation_priority: 72
+    expansion_guidance: "Switch bucket day->week->month and increase limit for long horizon."
+    param_schema:
+      bucket: str
+      limit: int
+    defaults:
+      bucket: day
+      limit: 30
+
+  tool_daily_agg:
+    kind: template_sql
+    template: templates/daily_agg.sql
+    investigation_priority: 74
+    expansion_guidance: "Increase limit to include broader historical windows."
+    param_schema:
+      limit: int
+    defaults:
+      limit: 60
+
+  tool_in_out_ratio:
+    kind: template_sql
+    template: templates/in_out_ratio.sql
+    investigation_priority: 68
+    expansion_guidance: "Use with other evidence to validate flow imbalance over long period."
+    param_schema: {}
+    defaults: {}
+
+  tool_top_counterparty:
+    kind: template_sql
+    template: templates/top_counterparty.sql
+    investigation_priority: 76
+    expansion_guidance: "Increase top_n to widen concentration checks."
+    param_schema:
+      top_n: int
+    defaults:
+      top_n: 10
+
+  tool_recent_spike:
+    kind: template_sql
+    template: templates/recent_spike.sql
+    investigation_priority: 70
+    expansion_guidance: "Adjust spike_multiplier down when customer has consistently high volume."
+    param_schema:
+      spike_multiplier: float
+      limit: int
+    defaults:
+      spike_multiplier: 3.0
+      limit: 50
+
+  tool_linked_pattern:
+    kind: template_sql
+    template: templates/linked_pattern.sql
+    investigation_priority: 73
+    expansion_guidance: "Relax min_repeat or increase tolerance_ratio for broader linkage checks."
+    param_schema:
+      min_repeat: int
+      tolerance_ratio: float
+      limit: int
+    defaults:
+      min_repeat: 3
+      tolerance_ratio: 0.02
+      limit: 50

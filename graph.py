@@ -31,6 +31,23 @@ from tool_registry import (
 from tools_sql import TOOL_MAP
 
 
+def _iso_or_none(value: Any) -> str | None:
+    if value is None:
+        return None
+    if hasattr(value, "isoformat"):
+        return value.isoformat(sep=" ")
+    return str(value)
+
+
+def _float_or_none(value: Any, ndigits: int = 6) -> float | None:
+    if value is None:
+        return None
+    try:
+        return round(float(value), ndigits)
+    except Exception:
+        return None
+
+
 def _load_customer_profile(kyc_path: str, customer_id: str) -> dict[str, Any]:
     p = Path(kyc_path)
     if not p.exists():
@@ -130,6 +147,16 @@ typed AS (
     direction,
     txn_type
   FROM base
+),
+anchor AS (
+  SELECT MAX(txn_ts) AS max_ts
+  FROM typed
+),
+daily AS (
+  SELECT DATE_TRUNC('day', txn_ts) AS txn_day, SUM(amount_num) AS day_total
+  FROM typed
+  WHERE txn_ts IS NOT NULL
+  GROUP BY DATE_TRUNC('day', txn_ts)
 )
 SELECT
   COUNT(*) AS txn_count,
@@ -145,8 +172,26 @@ SELECT
   SUM(CASE WHEN direction='in' THEN amount_num ELSE 0 END) AS in_volume,
   SUM(CASE WHEN direction='out' THEN amount_num ELSE 0 END) AS out_volume,
   COUNT(DISTINCT counter_party) AS unique_counterparties,
-  AVG(CASE WHEN amount_num = FLOOR(amount_num) THEN 1.0 ELSE 0.0 END) AS round_amount_ratio
-FROM typed;
+  AVG(CASE WHEN amount_num = FLOOR(amount_num) THEN 1.0 ELSE 0.0 END) AS round_amount_ratio,
+  SUM(CASE WHEN txn_ts >= a.max_ts - INTERVAL '7 days' THEN 1 ELSE 0 END) AS recent_7d_txn_count,
+  SUM(CASE WHEN txn_ts >= a.max_ts - INTERVAL '7 days' THEN amount_num ELSE 0 END) AS recent_7d_total_amount,
+  SUM(CASE WHEN txn_ts >= a.max_ts - INTERVAL '30 days' THEN 1 ELSE 0 END) AS recent_30d_txn_count,
+  SUM(CASE WHEN txn_ts >= a.max_ts - INTERVAL '30 days' THEN amount_num ELSE 0 END) AS recent_30d_total_amount,
+  (SELECT MAX(day_total) FROM daily) AS max_daily_amount,
+  (
+    SELECT AVG(day_total)
+    FROM daily d
+    CROSS JOIN anchor aa
+    WHERE d.txn_day >= DATE_TRUNC('day', aa.max_ts) - INTERVAL '7 days'
+  ) AS recent_7d_daily_avg,
+  (
+    SELECT AVG(day_total)
+    FROM daily d
+    CROSS JOIN anchor aa
+    WHERE d.txn_day < DATE_TRUNC('day', aa.max_ts) - INTERVAL '7 days'
+  ) AS history_daily_avg
+FROM typed
+CROSS JOIN anchor a;
 """
 
     sql_top_cp = f"""
@@ -197,9 +242,48 @@ LIMIT 5;
     finally:
         conn.close()
 
-    profile = dict(stats)
+    profile = {
+        "txn_count": int(stats.get("txn_count") or 0),
+        "txn_time_start": _iso_or_none(stats.get("txn_time_start")),
+        "txn_time_end": _iso_or_none(stats.get("txn_time_end")),
+        "amount_min": _float_or_none(stats.get("amount_min")),
+        "amount_max": _float_or_none(stats.get("amount_max")),
+        "amount_avg": _float_or_none(stats.get("amount_avg")),
+        "amount_median": _float_or_none(stats.get("amount_median")),
+        "amount_stddev": _float_or_none(stats.get("amount_stddev")),
+        "in_count": int(stats.get("in_count") or 0),
+        "out_count": int(stats.get("out_count") or 0),
+        "in_volume": _float_or_none(stats.get("in_volume")),
+        "out_volume": _float_or_none(stats.get("out_volume")),
+        "unique_counterparties": int(stats.get("unique_counterparties") or 0),
+        "round_amount_ratio": _float_or_none(stats.get("round_amount_ratio")),
+        "recent_7d_txn_count": int(stats.get("recent_7d_txn_count") or 0),
+        "recent_7d_total_amount": _float_or_none(stats.get("recent_7d_total_amount")),
+        "recent_30d_txn_count": int(stats.get("recent_30d_txn_count") or 0),
+        "recent_30d_total_amount": _float_or_none(stats.get("recent_30d_total_amount")),
+        "max_daily_amount": _float_or_none(stats.get("max_daily_amount")),
+        "recent_7d_daily_avg": _float_or_none(stats.get("recent_7d_daily_avg")),
+        "history_daily_avg": _float_or_none(stats.get("history_daily_avg")),
+    }
+    in_count = profile["in_count"] or 0
+    out_count = profile["out_count"] or 0
+    in_volume = profile["in_volume"] or 0.0
+    out_volume = profile["out_volume"] or 0.0
+    profile["out_in_count_ratio"] = None if in_count == 0 else round(out_count / in_count, 6)
+    profile["out_in_volume_ratio"] = None if in_volume == 0 else round(out_volume / in_volume, 6)
+    history_daily_avg = profile["history_daily_avg"] or 0.0
+    recent_7d_daily_avg = profile["recent_7d_daily_avg"] or 0.0
+    profile["baseline_deviation_recent7_vs_history"] = (
+        None if history_daily_avg == 0 else round(recent_7d_daily_avg / history_daily_avg, 6)
+    )
     profile["top_counterparties"] = top_counterparties
     profile["top_txn_types"] = top_txn_types
+    if top_counterparties:
+        top1 = top_counterparties[0].get("txn_count") or 0
+        total = profile["txn_count"] or 0
+        profile["top1_counterparty_ratio"] = None if total == 0 else round(float(top1) / float(total), 6)
+    else:
+        profile["top1_counterparty_ratio"] = None
     return profile
 
 
@@ -299,24 +383,34 @@ def _agent_node(state: InvestigationState) -> InvestigationState:
         planner_source = "mock_fallback"
 
     if action.get("action") == "finalize":
-        allowed, why = _can_finalize(state)
-        if not allowed:
-            action = _fallback_exploration_action(state)
-            planner_source = f"{planner_source}_finalize_overridden"
-            feedback = (
-                f"Finalize rejected by controller: {why}. "
-                "Run another tool call with changed scope/parameters."
-            )
-        else:
-            final = fallback_finalize(action.get("reason", "planner finalized"))
+        if bool(action.get("satisfied", False)):
             return {
                 "done": True,
-                "stop_reason": final["reason"],
+                "stop_reason": action.get("reason", "satisfied=true"),
                 "planner_source": planner_source,
                 "planner_action": action,
-                "planning_feedback": "Finalize accepted.",
-                "messages": [AIMessage(content=json.dumps(final))],
+                "planning_feedback": "Finalize accepted by satisfied=true.",
+                "messages": [AIMessage(content=json.dumps(action))],
             }
+        else:
+            allowed, why = _can_finalize(state)
+            if not allowed:
+                action = _fallback_exploration_action(state)
+                planner_source = f"{planner_source}_finalize_overridden"
+                feedback = (
+                    f"Finalize rejected by controller: {why}. "
+                    "Run another tool call with changed scope/parameters."
+                )
+            else:
+                final = fallback_finalize(action.get("reason", "planner finalized"))
+                return {
+                    "done": True,
+                    "stop_reason": final["reason"],
+                    "planner_source": planner_source,
+                    "planner_action": action,
+                    "planning_feedback": "Finalize accepted.",
+                    "messages": [AIMessage(content=json.dumps(final))],
+                }
     else:
         feedback = state.get("planning_feedback", "")
 
