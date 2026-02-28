@@ -2,6 +2,8 @@
 
 AML Investigation Agent POC，基于 **LangGraph ToolNode + DuckDB + Claude(可选)**。
 
+![LangGraph Workflow](./graph_visualization.png)
+
 ## 功能概览
 - 单次只调查一个 `risk_label`
 - ReAct 风格循环：`init_context -> agent -> tools -> observe -> decide -> summary`
