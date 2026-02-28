@@ -32,6 +32,7 @@
 - 风险标签配置（Label Config）：每个 `risk_label` 人为绑定一组工具（约 10 个）
 - 使用 `uv` 进行 Python 依赖与运行管理（`pyproject.toml` + `uv.lock`）
 - 使用 `LangGraph` 实现 ReAct 状态图（Plan/Validate/Act/Observe/Decide/Report）
+- 使用 `python-dotenv` 加载 Claude 配置（`ANTHROPIC_API_KEY`、可选 `ANTHROPIC_BASE_URL`）
 - LLM ReAct 决策：基于增强 KYC 与上轮观察结果，选择工具并生成查询参数
 - 可选 WHERE 条件模式：LLM 提供受限 where 条件，由模板拼接执行
 - 迭代执行控制：支持最大轮次、提前停止（结果满意）
@@ -284,6 +285,7 @@
 - `graph.py`（LangGraph 状态图定义）
 - `state.py`（Typed State 定义）
 - `llm_utils.py`（真实调用 + Mock 兼容）
+- `.env.example`（Claude API 配置示例）
 - `scripts/prepare_poc_dataset.py`（大数据抽样与增强 KYC 生成脚本）
 - `tool_registry.yaml`（标签与工具绑定配置）
 - `templates/*.sql`（工具对应 SQL 模板）

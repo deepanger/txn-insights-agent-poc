@@ -39,3 +39,10 @@ def ensure_tool_allowed(registry: dict[str, Any], risk_label: str, tool_name: st
         raise ToolRegistryError(f"tool definition missing: {tool_name}")
 
     return tools[tool_name]
+
+
+def get_allowed_tools(registry: dict[str, Any], risk_label: str) -> list[str]:
+    labels = registry.get("risk_labels", {})
+    if risk_label not in labels:
+        raise ToolRegistryError(f"unknown risk_label: {risk_label}")
+    return list(labels[risk_label].get("allowed_tools", []))

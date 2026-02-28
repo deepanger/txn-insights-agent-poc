@@ -51,8 +51,8 @@
 
 ### Phase 5：LLM Planner（参数模式）（1 天）
 - 目标：让 LLM 选择工具并给参数。
-- 功能：实现 `tool_name + params + satisfied` 输出；加入 schema 校验与回退参数。
-- 交付物：Planner 模块 + 参数校验逻辑。
+- 功能：实现 `tool_name + params + satisfied` 输出；加入 schema 校验与回退参数；支持 `python-dotenv` 加载 `.env`，调用 Claude API（可选 `ANTHROPIC_BASE_URL`）。
+- 交付物：`llm_utils.py` + `.env.example` + 参数校验逻辑。
 - DoD：
   - JSON 合法可执行。
   - JSON 非法能自动回退到安全默认参数。

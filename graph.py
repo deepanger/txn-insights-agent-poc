@@ -1,14 +1,14 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any
 
 import duckdb
 from jinja2 import Environment, FileSystemLoader, StrictUndefined
 from langgraph.graph import END, START, StateGraph
 
+from llm_utils import LLMConfigError, plan_tool_call_mock, plan_tool_call_with_claude
 from state import InvestigationState
-from tool_registry import ensure_tool_allowed, load_registry
+from tool_registry import ensure_tool_allowed, get_allowed_tools, load_registry
 
 
 def _render_sql(template_name: str, customer_id: str, transactions_path: str, min_amount: float, limit: int) -> str:
@@ -38,18 +38,40 @@ def _load_profile_node(state: InvestigationState) -> InvestigationState:
 def _bind_toolset_node(state: InvestigationState) -> InvestigationState:
     registry = load_registry(state["registry_path"])
     tool_config = ensure_tool_allowed(registry, state["risk_label"], state["tool_name"])
-    return {"tool_config": tool_config}
+    allowed_tools = get_allowed_tools(registry, state["risk_label"])
+    return {"tool_config": tool_config, "allowed_tools": allowed_tools}
 
 
 def _plan_node(state: InvestigationState) -> InvestigationState:
     defaults = state["tool_config"].get("defaults", {})
+    use_llm = bool(state.get("use_llm", False))
+
+    planner_output = plan_tool_call_mock(state["tool_name"], defaults)
+    if use_llm:
+        try:
+            planner_output = plan_tool_call_with_claude(
+                risk_label=state["risk_label"],
+                customer_id=state["customer_id"],
+                allowed_tools=state.get("allowed_tools", [state["tool_name"]]),
+                selected_tool=state["tool_name"],
+                defaults=defaults,
+                model=state.get("llm_model"),
+                env_file=state.get("env_file", ".env"),
+            )
+        except (LLMConfigError, ValueError, Exception):
+            # Fail open into deterministic mock plan for local runs.
+            planner_output = plan_tool_call_mock(state["tool_name"], defaults)
+
+    planned_params = planner_output.get("params", {}) if isinstance(planner_output, dict) else {}
     min_amount = state.get("min_amount")
     if min_amount is None:
-        min_amount = float(defaults.get("min_amount", 1000))
+        min_amount = planned_params.get("min_amount", defaults.get("min_amount", 1000))
 
     limit = state.get("limit")
     if limit is None:
-        limit = int(defaults.get("limit", 50))
+        limit = planned_params.get("limit", defaults.get("limit", 50))
+    min_amount = float(min_amount)
+    limit = int(limit)
 
     template_path = state["tool_config"].get("template", "templates/round_amt.sql")
     template_name = Path(template_path).name
@@ -61,7 +83,7 @@ def _plan_node(state: InvestigationState) -> InvestigationState:
         min_amount=min_amount,
         limit=limit,
     )
-    return {"sql": sql}
+    return {"sql": sql, "planner_output": planner_output}
 
 
 def _act_node(state: InvestigationState) -> InvestigationState:
