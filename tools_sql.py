@@ -91,6 +91,11 @@ def _result(tool_name: str, args: dict[str, Any], payload: dict[str, Any], error
         summary = (
             f"round-amount hit: integer amount and amount >= {args.get('min_amount', 1000)}"
         )
+    if tool_name == "tool_structuring_burst" and payload.get("row_count", 0) > 0:
+        summary = (
+            "structuring-like burst: high count and cumulative outflow in short windows "
+            f"with single txn cap <= {args.get('single_txn_cap')}"
+        )
     out = {
         "tool_name": tool_name,
         "args": args,
@@ -198,6 +203,31 @@ def tool_time_window_txn(
 
 
 @tool
+def tool_structuring_burst(
+    customer_id: str,
+    transactions_path: str,
+    window_minutes: int = 60,
+    min_txn_count: int = 4,
+    min_total_amount: float = 20000,
+    single_txn_cap: float = 10000,
+    limit: int = 50,
+) -> dict[str, Any]:
+    """Find structuring-like bursts across full history (not based on current time)."""
+    args = {
+        "customer_id": customer_id,
+        "transactions_path": transactions_path,
+        "window_minutes": window_minutes,
+        "min_txn_count": min_txn_count,
+        "min_total_amount": min_total_amount,
+        "single_txn_cap": single_txn_cap,
+        "limit": limit,
+    }
+    sql = _render_template("structuring_burst.sql", **args)
+    payload = _run_query(sql)
+    return _result("tool_structuring_burst", args, payload)
+
+
+@tool
 def tool_counterparty_txn(
     customer_id: str,
     transactions_path: str,
@@ -292,6 +322,7 @@ LIMIT {int(limit)}
 TOOL_MAP = {
     "tool_round_amount_txn": tool_round_amount_txn,
     "tool_time_window_txn": tool_time_window_txn,
+    "tool_structuring_burst": tool_structuring_burst,
     "tool_counterparty_txn": tool_counterparty_txn,
     "tool_high_value_txn": tool_high_value_txn,
     "tool_sql_query_freeform": tool_sql_query_freeform,

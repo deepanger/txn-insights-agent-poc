@@ -67,9 +67,9 @@ RISK_LABEL_SPECS: dict[str, dict[str, Any]] = {
         "playbook_steps": [
             {
                 "step": 1,
-                "goal": "Identify short-window activity bursts",
-                "preferred_tools": ["tool_time_window_txn"],
-                "notes": "Start with 3-7 day windows and inspect frequency/volume.",
+                "goal": "Identify short-window burst patterns over full history",
+                "preferred_tools": ["tool_structuring_burst"],
+                "notes": "Detect bursty outflow windows using count+total+single-txn cap conditions.",
             },
             {
                 "step": 2,
@@ -94,6 +94,7 @@ RISK_LABEL_SPECS: dict[str, dict[str, Any]] = {
             "Counterparty concentration",
             "Real txn_ids and amounts",
         ],
+        "min_iterations_before_no_result_stop": 3,
     },
 }
 
@@ -108,5 +109,6 @@ def get_risk_label_spec(risk_label: str) -> dict[str, Any]:
             "playbook_steps": [],
             "stop_conditions": ["Max iterations reached"],
             "required_evidence": ["Real txn_id evidence"],
+            "min_iterations_before_no_result_stop": 1,
         },
     )

@@ -7,6 +7,7 @@ risk_labels:
       - tool_sql_query_freeform
   structuring:
     allowed_tools:
+      - tool_structuring_burst
       - tool_time_window_txn
       - tool_counterparty_txn
       - tool_high_value_txn
@@ -31,6 +32,22 @@ tools:
       limit: int
     defaults:
       window_days: 7
+      limit: 50
+
+  tool_structuring_burst:
+    kind: template_sql
+    template: templates/structuring_burst.sql
+    param_schema:
+      window_minutes: int
+      min_txn_count: int
+      min_total_amount: float
+      single_txn_cap: float
+      limit: int
+    defaults:
+      window_minutes: 60
+      min_txn_count: 4
+      min_total_amount: 20000
+      single_txn_cap: 10000
       limit: 50
 
   tool_counterparty_txn:

@@ -250,6 +250,11 @@ def _agent_node(state: InvestigationState) -> InvestigationState:
         merged_args["customer_id"] = state["customer_id"]
         merged_args["transactions_path"] = state["transactions_path"]
 
+        if tool_name == "tool_counterparty_txn" and not str(merged_args.get("counter_party", "")).strip():
+            top_cps = state.get("txn_profile", {}).get("top_counterparties", [])
+            if top_cps:
+                merged_args["counter_party"] = top_cps[0].get("counter_party", "")
+
         if cfg.get("kind") == "free_sql" and not bool(state.get("allow_free_sql", False)):
             return {
                 "done": True,
@@ -357,6 +362,7 @@ def _decide_node(state: InvestigationState) -> InvestigationState:
         return {"done": True, "stop_reason": f"max_iterations={max_it}"}
 
     observations = state.get("tool_observations", [])
+    min_before_empty_stop = int(state.get("risk_label_definition", {}).get("min_iterations_before_no_result_stop", 1))
     if len(observations) >= 2:
         prev = observations[-2]
         last = observations[-1]
@@ -367,7 +373,7 @@ def _decide_node(state: InvestigationState) -> InvestigationState:
         ):
             return {"done": True, "stop_reason": "stable repeated observation"}
 
-    if observations and observations[-1].get("row_count", 0) == 0 and cur >= 1:
+    if observations and observations[-1].get("row_count", 0) == 0 and cur >= min_before_empty_stop:
         return {"done": True, "stop_reason": "no useful results"}
 
     return {}
