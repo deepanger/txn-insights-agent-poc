@@ -19,7 +19,7 @@
 
 ### Phase 1：数据准备基线（0.5 天）
 - 目标：稳定产出小样本数据。
-- 功能：运行 `scripts/prepare_poc_dataset.py`，生成 `data/poc_transactions.csv` 与 `data/poc_kyc.csv`。
+- 功能：运行 `scripts/prepare_poc_dataset.py`，按 `round_amount/structuring/control` 生成合成数据，输出 `data/poc_transactions.csv` 与 `data/poc_kyc.csv`。
 - 交付物：POC 交易与 KYC 文件。
 - DoD：
   - 可生成约 10 个 customer。
@@ -109,5 +109,5 @@
 - 优先保证可用性与可审计性，再扩展工具数量。
 - 推荐命令：
   - `uv sync`
-  - `uv run python scripts/prepare_poc_dataset.py --customers 10`
+  - `uv run python scripts/prepare_poc_dataset.py --customers 12 --round-customers 4 --struct-customers 4 --months 4`
   - `uv run python main.py --customer-id <ID> --risk-label <LABEL>`

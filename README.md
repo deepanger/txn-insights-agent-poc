@@ -36,9 +36,14 @@ cp .env.example .env
 - `ANTHROPIC_MODEL`（可选）
 
 ## 数据准备
-从大数据抽样生成 POC 数据：
+使用风险标签驱动的 mock 生成器创建 POC 数据（含可疑样本与对照样本）：
 ```bash
-uv run python scripts/prepare_poc_dataset.py --customers 10
+uv run python scripts/prepare_poc_dataset.py \
+  --customers 12 \
+  --round-customers 4 \
+  --struct-customers 4 \
+  --months 4 \
+  --seed 42
 ```
 
 默认运行数据：

@@ -1,5 +1,10 @@
 #!/usr/bin/env python3
-"""Build a small AML POC dataset from IBM HI-Large files.
+"""Generate synthetic AML POC data for prompt validation.
+
+This generator creates customers and transactions intentionally shaped for:
+- risk_label=round_amount
+- risk_label=structuring
+- control baseline samples
 
 Outputs:
 - data/poc_transactions.csv
@@ -13,243 +18,351 @@ import csv
 import random
 from collections import defaultdict
 from dataclasses import dataclass
+from datetime import datetime, timedelta
 from pathlib import Path
 
 
+TXN_FIELDS = [
+    "txn_id",
+    "customer_id",
+    "txn_dt",
+    "amount",
+    "counter_party",
+    "txn_type",
+    "direction",
+    "is_laundering",
+    "payment_format",
+    "currency",
+    "from_bank",
+    "to_bank",
+]
+
+KYC_FIELDS = [
+    "customer_id",
+    "job",
+    "age",
+    "risk_rating",
+    "entity_type",
+    "entity_name",
+    "bank_id",
+    "total_txn_count",
+    "laundering_txn_count",
+    "laundering_ratio",
+]
+
+
 @dataclass
-class AccountStats:
-    total: int = 0
-    laundering: int = 0
+class CustomerSpec:
+    customer_id: str
+    profile_type: str
+    bank_id: str
+    entity_type: str
+    entity_name: str
+    job: str
+    age: int
+    risk_rating: str
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Extract random customers and build enhanced KYC")
-    parser.add_argument("--trans", default="data/HI-Large_Trans.csv", help="path to transaction csv")
-    parser.add_argument("--accounts", default="data/HI-Large_accounts.csv", help="path to accounts csv")
+    parser = argparse.ArgumentParser(description="Generate synthetic AML POC dataset")
     parser.add_argument("--output-trans", default="data/poc_transactions.csv", help="output transactions csv")
     parser.add_argument("--output-kyc", default="data/poc_kyc.csv", help="output kyc csv")
-    parser.add_argument("--customers", type=int, default=10, help="target customer count")
-    parser.add_argument("--min-txns", type=int, default=30, help="min txns to be eligible")
-    parser.add_argument("--max-scan-rows", type=int, default=0, help="0 means scan full file")
-    parser.add_argument("--max-export-scan-rows", type=int, default=0, help="0 means scan full file when exporting")
+    parser.add_argument("--customers", type=int, default=12, help="total customers")
+    parser.add_argument("--round-customers", type=int, default=4, help="round_amount suspicious customers")
+    parser.add_argument("--struct-customers", type=int, default=4, help="structuring suspicious customers")
+    parser.add_argument("--months", type=int, default=4, help="history months to generate")
     parser.add_argument("--seed", type=int, default=42, help="random seed")
     return parser.parse_args()
 
 
-def scan_account_stats(trans_path: Path, max_scan_rows: int) -> dict[str, AccountStats]:
-    stats: dict[str, AccountStats] = defaultdict(AccountStats)
-    with trans_path.open("r", encoding="utf-8", newline="") as f:
-        reader = csv.reader(f)
-        next(reader, None)
-        for idx, row in enumerate(reader, start=1):
-            if max_scan_rows and idx > max_scan_rows:
-                break
-            if len(row) < 11:
-                continue
-            from_acct = row[2].strip()
-            to_acct = row[4].strip()
-            is_laundering = row[10].strip() == "1"
-            for acct in (from_acct, to_acct):
-                s = stats[acct]
-                s.total += 1
-                if is_laundering:
-                    s.laundering += 1
-    return stats
+def _month_start(base: datetime, offset: int) -> datetime:
+    # base is first day of month; offset >= 0
+    y = base.year
+    m = base.month + offset
+    while m > 12:
+        y += 1
+        m -= 12
+    return datetime(y, m, 1, 0, 0)
 
 
-def choose_customers(stats: dict[str, AccountStats], n_customers: int, min_txns: int, seed: int) -> list[str]:
-    rng = random.Random(seed)
-    eligible = [acct for acct, s in stats.items() if s.total >= min_txns]
-    if len(eligible) < n_customers:
-        # Relax threshold when scan window is small.
-        relaxed_threshold = max(1, min_txns // 3)
-        eligible = [acct for acct, s in stats.items() if s.total >= relaxed_threshold]
-    if len(eligible) < n_customers:
-        eligible = list(stats.keys())
-    rng.shuffle(eligible)
-    return eligible[:n_customers]
+def _fmt_dt(ts: datetime) -> str:
+    return ts.strftime("%Y/%m/%d %H:%M")
 
 
-def load_account_meta(accounts_path: Path, selected: set[str]) -> dict[str, dict[str, str]]:
-    meta: dict[str, dict[str, str]] = {}
-    with accounts_path.open("r", encoding="utf-8", newline="") as f:
-        reader = csv.DictReader(f)
-        for row in reader:
-            acct = (row.get("Account Number") or "").strip()
-            if acct in selected:
-                meta[acct] = {
-                    "bank_id": (row.get("Bank ID") or "").strip(),
-                    "entity_name": (row.get("Entity Name") or "").strip(),
-                }
-    return meta
+def _pick_customer_ids(total: int) -> list[str]:
+    fixed = ["100428A08", "100428660"]
+    ids = fixed[:]
+    i = 1
+    while len(ids) < total:
+        ids.append(f"CUST{i:06d}")
+        i += 1
+    return ids[:total]
 
 
-def classify_risk(stats: AccountStats) -> tuple[str, float]:
-    ratio = (stats.laundering / stats.total) if stats.total else 0.0
-    if stats.laundering >= 3 or ratio >= 0.1:
-        return "high", ratio
-    if stats.laundering >= 1 or ratio >= 0.03:
-        return "medium", ratio
-    return "low", ratio
+def _build_customer_specs(args: argparse.Namespace, rng: random.Random) -> list[CustomerSpec]:
+    if args.round_customers + args.struct_customers > args.customers:
+        raise ValueError("round-customers + struct-customers cannot exceed customers")
+
+    ids = _pick_customer_ids(args.customers)
+    specs: list[CustomerSpec] = []
+    for idx, cid in enumerate(ids):
+        if idx < args.round_customers:
+            ptype = "round_amount"
+            risk = "high"
+        elif idx < args.round_customers + args.struct_customers:
+            ptype = "structuring"
+            risk = "high"
+        else:
+            ptype = "control"
+            risk = rng.choice(["low", "medium"])
+        entity_type = rng.choice(["Individual", "Corporation", "Partnership"])
+        specs.append(
+            CustomerSpec(
+                customer_id=cid,
+                profile_type=ptype,
+                bank_id=f"{rng.randint(1, 999):03d}",
+                entity_type=entity_type,
+                entity_name=f"{entity_type} #{rng.randint(10000, 99999)}",
+                job=rng.choice(["Analyst", "Trader", "Operator", "Manager", "Consultant", "Engineer"]),
+                age=rng.randint(24, 61),
+                risk_rating=risk,
+            )
+        )
+    return specs
 
 
-def assign_profile(entity_name: str, risk_rating: str, rng: random.Random) -> tuple[str, int, str]:
-    entity_type = (entity_name.split("#", 1)[0].strip() if entity_name else "Unknown")
+def _row(
+    txn_id: str,
+    customer_id: str,
+    ts: datetime,
+    amount: float,
+    counter_party: str,
+    txn_type: str,
+    direction: str,
+    is_laundering: int,
+    from_bank: str,
+    to_bank: str,
+) -> dict[str, str]:
+    amount_txt = f"{amount:.2f}"
+    return {
+        "txn_id": txn_id,
+        "customer_id": customer_id,
+        "txn_dt": _fmt_dt(ts),
+        "amount": amount_txt,
+        "counter_party": counter_party,
+        "txn_type": txn_type,
+        "direction": direction,
+        "is_laundering": str(is_laundering),
+        "payment_format": txn_type,
+        "currency": "US Dollar",
+        "from_bank": from_bank,
+        "to_bank": to_bank,
+    }
 
-    if entity_type == "Corporation":
-        return "Business Owner", rng.randint(35, 62), entity_type
-    if entity_type == "Partnership":
-        return "Partner", rng.randint(30, 58), entity_type
 
-    if risk_rating == "high":
-        return rng.choice(["Trader", "Cash Business Operator", "Consultant"]), rng.randint(28, 55), entity_type
-    return rng.choice(["Teacher", "Engineer", "Freelancer", "Student"]), rng.randint(20, 52), entity_type
-
-
-def export_transactions(trans_path: Path, selected: set[str], output_path: Path, max_export_scan_rows: int) -> None:
-    fieldnames = [
-        "txn_id",
-        "customer_id",
-        "txn_dt",
-        "amount",
-        "counter_party",
-        "txn_type",
-        "direction",
-        "is_laundering",
-        "payment_format",
-        "currency",
-        "from_bank",
-        "to_bank",
-    ]
-
-    with trans_path.open("r", encoding="utf-8", newline="") as src, output_path.open("w", encoding="utf-8", newline="") as dst:
-        reader = csv.reader(src)
-        next(reader, None)
-        writer = csv.DictWriter(dst, fieldnames=fieldnames)
-        writer.writeheader()
-
-        for idx, row in enumerate(reader, start=1):
-            if max_export_scan_rows and idx > max_export_scan_rows:
-                break
-            if len(row) < 11:
-                continue
-
-            ts, from_bank, from_acct, to_bank, to_acct = row[0].strip(), row[1].strip(), row[2].strip(), row[3].strip(), row[4].strip()
-            amt_recv, curr_recv = row[5].strip(), row[6].strip()
-            amt_paid, curr_paid = row[7].strip(), row[8].strip()
-            pay_format, is_laundering = row[9].strip(), row[10].strip()
-
-            if from_acct in selected:
-                writer.writerow(
-                    {
-                        "txn_id": f"T{idx}_OUT",
-                        "customer_id": from_acct,
-                        "txn_dt": ts,
-                        "amount": amt_paid,
-                        "counter_party": to_acct,
-                        "txn_type": pay_format,
-                        "direction": "out",
-                        "is_laundering": is_laundering,
-                        "payment_format": pay_format,
-                        "currency": curr_paid,
-                        "from_bank": from_bank,
-                        "to_bank": to_bank,
-                    }
+def _gen_round_amount_customer(
+    spec: CustomerSpec,
+    months: int,
+    start_month: datetime,
+    rng: random.Random,
+    txn_seq: int,
+) -> tuple[list[dict[str, str]], int]:
+    rows: list[dict[str, str]] = []
+    heavy_month = rng.randint(max(0, months - 2), months - 1)
+    hot_cp = f"{spec.customer_id}_CP_HOT"
+    for m in range(months):
+        month_base = _month_start(start_month, m)
+        base_n = 24 if m != heavy_month else 56
+        for i in range(base_n):
+            day = rng.randint(1, 26)
+            ts = month_base + timedelta(days=day - 1, hours=rng.randint(0, 23), minutes=rng.randint(0, 59))
+            if i < int(base_n * 0.7):
+                amt = float(rng.choice([5000, 7500, 10000, 12000, 15000, 20000, 30000]))
+                cp = hot_cp if rng.random() < 0.6 else f"{spec.customer_id}_CP_{rng.randint(1, 25):03d}"
+                laundering = 1 if m == heavy_month and amt >= 10000 else 0
+                direction = "out"
+            else:
+                amt = round(rng.uniform(320.15, 4500.89), 2)
+                cp = f"{spec.customer_id}_CP_{rng.randint(26, 80):03d}"
+                laundering = 0
+                direction = rng.choice(["in", "out"])
+            txn_seq += 1
+            rows.append(
+                _row(
+                    txn_id=f"T{txn_seq}",
+                    customer_id=spec.customer_id,
+                    ts=ts,
+                    amount=amt,
+                    counter_party=cp,
+                    txn_type=rng.choice(["Cash", "Cheque", "Credit Card", "Wire"]),
+                    direction=direction,
+                    is_laundering=laundering,
+                    from_bank=spec.bank_id,
+                    to_bank=f"{rng.randint(1, 999):03d}",
                 )
+            )
+    return rows, txn_seq
 
-            if to_acct in selected:
-                writer.writerow(
-                    {
-                        "txn_id": f"T{idx}_IN",
-                        "customer_id": to_acct,
-                        "txn_dt": ts,
-                        "amount": amt_recv,
-                        "counter_party": from_acct,
-                        "txn_type": pay_format,
-                        "direction": "in",
-                        "is_laundering": is_laundering,
-                        "payment_format": pay_format,
-                        "currency": curr_recv,
-                        "from_bank": from_bank,
-                        "to_bank": to_bank,
-                    }
+
+def _gen_structuring_customer(
+    spec: CustomerSpec,
+    months: int,
+    start_month: datetime,
+    rng: random.Random,
+    txn_seq: int,
+) -> tuple[list[dict[str, str]], int]:
+    rows: list[dict[str, str]] = []
+    burst_month = rng.randint(max(0, months - 2), months - 1)
+    for m in range(months):
+        month_base = _month_start(start_month, m)
+        # Background normal traffic.
+        for _ in range(18):
+            day = rng.randint(1, 26)
+            ts = month_base + timedelta(days=day - 1, hours=rng.randint(0, 23), minutes=rng.randint(0, 59))
+            txn_seq += 1
+            rows.append(
+                _row(
+                    txn_id=f"T{txn_seq}",
+                    customer_id=spec.customer_id,
+                    ts=ts,
+                    amount=round(rng.uniform(1200.11, 22000.79), 2),
+                    counter_party=f"{spec.customer_id}_CP_{rng.randint(1, 70):03d}",
+                    txn_type=rng.choice(["Cheque", "Wire", "Credit Card"]),
+                    direction=rng.choice(["out", "out", "in"]),
+                    is_laundering=0,
+                    from_bank=spec.bank_id,
+                    to_bank=f"{rng.randint(1, 999):03d}",
                 )
+            )
+
+        if m == burst_month:
+            for burst_day in [5, 11, 18]:
+                cp = f"{spec.customer_id}_STRUCT_CP_{rng.randint(1, 4):02d}"
+                start_ts = month_base + timedelta(days=burst_day - 1, hours=9, minutes=rng.randint(0, 20))
+                for k in range(8):
+                    ts = start_ts + timedelta(minutes=35 * k + rng.randint(0, 6))
+                    amt = round(rng.uniform(8200, 9800), 2)  # below 10k cap
+                    txn_seq += 1
+                    rows.append(
+                        _row(
+                            txn_id=f"T{txn_seq}",
+                            customer_id=spec.customer_id,
+                            ts=ts,
+                            amount=amt,
+                            counter_party=cp,
+                            txn_type=rng.choice(["Cash", "Cheque"]),
+                            direction="out",
+                            is_laundering=1,
+                            from_bank=spec.bank_id,
+                            to_bank=f"{rng.randint(1, 999):03d}",
+                        )
+                    )
+    return rows, txn_seq
 
 
-def export_kyc(
-    output_path: Path,
-    selected: list[str],
-    stats: dict[str, AccountStats],
-    account_meta: dict[str, dict[str, str]],
-    seed: int,
-) -> None:
-    rng = random.Random(seed)
-    fieldnames = [
-        "customer_id",
-        "job",
-        "age",
-        "risk_rating",
-        "entity_type",
-        "entity_name",
-        "bank_id",
-        "total_txn_count",
-        "laundering_txn_count",
-        "laundering_ratio",
-    ]
+def _gen_control_customer(
+    spec: CustomerSpec,
+    months: int,
+    start_month: datetime,
+    rng: random.Random,
+    txn_seq: int,
+) -> tuple[list[dict[str, str]], int]:
+    rows: list[dict[str, str]] = []
+    for m in range(months):
+        month_base = _month_start(start_month, m)
+        for _ in range(26):
+            day = rng.randint(1, 26)
+            ts = month_base + timedelta(days=day - 1, hours=rng.randint(0, 23), minutes=rng.randint(0, 59))
+            # Avoid clear round/integer-heavy and avoid repeated burst behavior.
+            amt = round(rng.uniform(110.37, 14500.83), 2)
+            if float(int(amt)) == amt:
+                amt += 0.41
+            txn_seq += 1
+            rows.append(
+                _row(
+                    txn_id=f"T{txn_seq}",
+                    customer_id=spec.customer_id,
+                    ts=ts,
+                    amount=amt,
+                    counter_party=f"{spec.customer_id}_CP_{rng.randint(1, 90):03d}",
+                    txn_type=rng.choice(["Wire", "Cheque", "Credit Card"]),
+                    direction=rng.choice(["in", "out"]),
+                    is_laundering=0,
+                    from_bank=spec.bank_id,
+                    to_bank=f"{rng.randint(1, 999):03d}",
+                )
+            )
+    return rows, txn_seq
 
-    with output_path.open("w", encoding="utf-8", newline="") as f:
+
+def _to_kyc(specs: list[CustomerSpec], rows: list[dict[str, str]]) -> list[dict[str, str]]:
+    stats: dict[str, dict[str, int]] = defaultdict(lambda: {"total": 0, "laundering": 0})
+    for r in rows:
+        cid = r["customer_id"]
+        stats[cid]["total"] += 1
+        stats[cid]["laundering"] += int(r["is_laundering"])
+
+    kyc_rows: list[dict[str, str]] = []
+    for s in specs:
+        total = stats[s.customer_id]["total"]
+        laundering = stats[s.customer_id]["laundering"]
+        ratio = (laundering / total) if total else 0.0
+        kyc_rows.append(
+            {
+                "customer_id": s.customer_id,
+                "job": s.job,
+                "age": str(s.age),
+                "risk_rating": s.risk_rating,
+                "entity_type": s.entity_type,
+                "entity_name": s.entity_name,
+                "bank_id": s.bank_id,
+                "total_txn_count": str(total),
+                "laundering_txn_count": str(laundering),
+                "laundering_ratio": f"{ratio:.4f}",
+            }
+        )
+    return kyc_rows
+
+
+def write_csv(path: Path, fieldnames: list[str], rows: list[dict[str, str]]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w", encoding="utf-8", newline="") as f:
         writer = csv.DictWriter(f, fieldnames=fieldnames)
         writer.writeheader()
-        for customer_id in selected:
-            s = stats.get(customer_id, AccountStats())
-            risk_rating, ratio = classify_risk(s)
-            meta = account_meta.get(customer_id, {})
-            entity_name = meta.get("entity_name", "")
-            bank_id = meta.get("bank_id", "")
-            job, age, entity_type = assign_profile(entity_name, risk_rating, rng)
-            writer.writerow(
-                {
-                    "customer_id": customer_id,
-                    "job": job,
-                    "age": age,
-                    "risk_rating": risk_rating,
-                    "entity_type": entity_type,
-                    "entity_name": entity_name,
-                    "bank_id": bank_id,
-                    "total_txn_count": s.total,
-                    "laundering_txn_count": s.laundering,
-                    "laundering_ratio": f"{ratio:.4f}",
-                }
-            )
+        for row in rows:
+            writer.writerow(row)
 
 
 def main() -> None:
     args = parse_args()
+    rng = random.Random(args.seed)
+    specs = _build_customer_specs(args, rng)
 
-    trans_path = Path(args.trans)
-    accounts_path = Path(args.accounts)
+    start_month = datetime(2022, 5, 1, 0, 0)
+    txn_rows: list[dict[str, str]] = []
+    txn_seq = 100000
+    for spec in specs:
+        if spec.profile_type == "round_amount":
+            rows, txn_seq = _gen_round_amount_customer(spec, args.months, start_month, rng, txn_seq)
+        elif spec.profile_type == "structuring":
+            rows, txn_seq = _gen_structuring_customer(spec, args.months, start_month, rng, txn_seq)
+        else:
+            rows, txn_seq = _gen_control_customer(spec, args.months, start_month, rng, txn_seq)
+        txn_rows.extend(rows)
+
+    txn_rows.sort(key=lambda x: (x["customer_id"], x["txn_dt"], x["txn_id"]))
+    kyc_rows = _to_kyc(specs, txn_rows)
+
     out_trans_path = Path(args.output_trans)
     out_kyc_path = Path(args.output_kyc)
+    write_csv(out_trans_path, TXN_FIELDS, txn_rows)
+    write_csv(out_kyc_path, KYC_FIELDS, kyc_rows)
 
-    stats = scan_account_stats(trans_path, args.max_scan_rows)
-
-    selected = choose_customers(
-        stats=stats,
-        n_customers=args.customers,
-        min_txns=args.min_txns,
-        seed=args.seed,
-    )
-
-    account_meta = load_account_meta(accounts_path, set(selected))
-    export_transactions(
-        trans_path,
-        set(selected),
-        out_trans_path,
-        args.max_export_scan_rows,
-    )
-    export_kyc(out_kyc_path, selected, stats, account_meta, args.seed)
-
-    print(f"Selected customers: {len(selected)}")
+    print(f"customers={len(specs)}")
+    print(f"round_amount_customers={args.round_customers}")
+    print(f"structuring_customers={args.struct_customers}")
+    print(f"control_customers={args.customers - args.round_customers - args.struct_customers}")
+    print(f"transactions={len(txn_rows)}")
     print("Outputs:")
     print(f"- {out_trans_path}")
     print(f"- {out_kyc_path}")

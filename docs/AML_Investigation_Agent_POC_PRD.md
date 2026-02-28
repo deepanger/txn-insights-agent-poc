@@ -2,7 +2,7 @@
 
 ## 1. 文档信息
 - 产品名称：AML Investigation Agent POC
-- 版本：v1.4
+- 版本：v1.5
 - 文档目的：定义一个“低代码量、高可行性”的反洗钱调查概念验证方案
 - 核心原则：`单次单 risk label + LangGraph ToolNode 调用工具 + DuckDB 确定性计算 + LLM 生成 SAR`
 
@@ -25,7 +25,7 @@
 
 ### 4.1 In Scope（本期范围）
 - 本地 CSV 数据加载：`kyc.csv`、`transactions.csv`
-- 支持从大规模原始数据（`HI-Large_Trans.csv` + 标签）抽取 POC 子集
+- 支持基于风险标签规则生成 POC 合成样本（可疑 + 对照）
 - DuckDB 执行聚合统计与风险查询
 - Jinja2 模板化 SQL + 查询工具封装
 - 工具注册表（Tool Registry）：工具名、参数 schema、底层 SQL 模板映射
@@ -55,9 +55,11 @@
   - `kyc.csv`：`customer_id, job, age, risk_rating`
   - `transactions.csv`：`txn_id, customer_id, txn_dt, amount, counter_party, txn_type`
 - 数据中应包含可复现的可疑样本（如拆分交易、整数异常）。
-- 当原始数据仅包含交易与标签且体量较大时，系统应支持离线抽样：
-  - 从原始交易中提取约 10 个 customer 形成 POC 样本
-  - 生成增强 KYC（职业、年龄、风险等级及统计特征）
+- 系统应支持离线 mock 数据生成：
+  - 按 `round_amount` 规则生成可疑客户样本
+  - 按 `structuring` 规则生成可疑客户样本
+  - 生成对照（control）客户样本
+  - 输出增强 KYC（职业、年龄、风险等级及统计特征）
   - 输出文件：`data/poc_transactions.csv`、`data/poc_kyc.csv`
 
 ### FR-2 Profiler（增强画像）
@@ -301,6 +303,7 @@
 - `llm_utils.py`（真实调用 + Mock 兼容）
 - `.env.example`（Claude API 配置示例）
 - `scripts/prepare_poc_dataset.py`（大数据抽样与增强 KYC 生成脚本）
+- `scripts/prepare_poc_dataset.py`（风险标签驱动的 mock 数据生成脚本）
 - `tool_registry.yaml`（标签与工具绑定配置）
 - `templates/*.sql`（工具对应 SQL 模板）
 - `pyproject.toml`（项目依赖配置）
@@ -326,25 +329,31 @@
 4. M4（Day 4）：where 条件模式 + 安全校验 + 回退机制
 5. M5（Day 5）：报告生成 + Mock 验收 + README 整理
 
-## 14. 大数据抽样与增强 KYC 方案
-- 背景：`data/readme.md` 对应数据以交易为主，文件规模大（如 `HI-Large_Trans.csv`），不适合直接用于快速 POC 迭代。
-- 目标：生成可运行的小样本数据，默认约 10 个 customer，覆盖一定比例风险样本。
-- 输入文件：
-  - `data/HI-Large_Trans.csv`
-  - `data/HI-Large_accounts.csv`
+## 14. 风险标签驱动的 Mock 数据生成方案
+- 背景：真实/公开数据与当前 prompt 目标不完全匹配，难以稳定验证标签调查策略。
+- 目标：生成可运行小样本，覆盖 `round_amount`、`structuring` 与 `control` 三类客户。
+- 输入配置：
+  - `--customers`：客户总数
+  - `--round-customers`：整数/整额异常客户数
+  - `--struct-customers`：拆分交易异常客户数
+  - `--months`：历史月份跨度
+  - `--seed`：随机种子（保证可复现）
 - 输出文件：
   - `data/poc_transactions.csv`（下游查询用交易数据）
   - `data/poc_kyc.csv`（增强 KYC）
 - 核心步骤：
-  1. 流式扫描交易文件，统计账户交易次数与 laundering 次数。
-  2. 按最小交易笔数阈值随机抽取约 10 个 customer。
-  3. 导出所选 customer 的全部交易并规范字段。
-  4. 结合账户信息生成增强 KYC（risk_rating、entity_type、统计字段）。
+  1. 生成客户画像与标签分组（round/struct/control）。
+  2. 按标签规则生成多月交易：
+     - `round_amount`：高比例整数金额、高额整值、对手方集中。
+     - `structuring`：窗口内多笔小于阈值交易，累计金额超阈值。
+     - `control`：分布平滑、无明显规则命中。
+  3. 计算每个客户的交易总量与 laundering 比例，写入增强 KYC。
 - 执行命令（示例）：
 ```bash
-python3 scripts/prepare_poc_dataset.py \
-  --customers 10 \
-  --min-txns 30 \
-  --max-export-scan-rows 0 \
+uv run python scripts/prepare_poc_dataset.py \
+  --customers 12 \
+  --round-customers 4 \
+  --struct-customers 4 \
+  --months 4 \
   --seed 42
 ```
