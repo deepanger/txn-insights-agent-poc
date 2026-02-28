@@ -50,6 +50,15 @@ RISK_LABEL_SPECS: dict[str, dict[str, Any]] = {
             "Amount/threshold relation",
             "Direction and counterparty context",
         ],
+        "min_iterations_before_finalize": 2,
+        "min_coverage_groups_before_finalize": 2,
+        "min_iterations_before_no_result_stop": 2,
+        "min_coverage_groups_before_no_result_stop": 2,
+        "coverage_tool_groups": [
+            ["tool_round_amount_txn"],
+            ["tool_time_window_txn"],
+            ["tool_counterparty_txn", "tool_high_value_txn", "tool_sql_query_freeform"],
+        ],
     },
     "structuring": {
         "definition": (
@@ -96,7 +105,15 @@ RISK_LABEL_SPECS: dict[str, dict[str, Any]] = {
             "Counterparty concentration",
             "Real txn_ids and amounts",
         ],
+        "min_iterations_before_finalize": 2,
+        "min_coverage_groups_before_finalize": 2,
         "min_iterations_before_no_result_stop": 3,
+        "min_coverage_groups_before_no_result_stop": 2,
+        "coverage_tool_groups": [
+            ["tool_structuring_burst"],
+            ["tool_counterparty_txn"],
+            ["tool_high_value_txn", "tool_time_window_txn", "tool_sql_query_freeform"],
+        ],
     },
 }
 
@@ -111,6 +128,10 @@ def get_risk_label_spec(risk_label: str) -> dict[str, Any]:
             "playbook_steps": [],
             "stop_conditions": ["Max iterations reached"],
             "required_evidence": ["Real txn_id evidence"],
+            "min_iterations_before_finalize": 2,
+            "min_coverage_groups_before_finalize": 1,
             "min_iterations_before_no_result_stop": 1,
+            "min_coverage_groups_before_no_result_stop": 1,
+            "coverage_tool_groups": [],
         },
     )

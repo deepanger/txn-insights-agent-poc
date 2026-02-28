@@ -49,6 +49,62 @@ def _risk_label_guidance(risk_label: str) -> str:
     return str(spec.get("investigation_objective", "Focus on tools aligned with the provided risk label."))
 
 
+def _tool_strategy_hints(registry: dict[str, Any], allowed_tools: list[str]) -> dict[str, Any]:
+    tools = registry.get("tools", {})
+    hints: dict[str, Any] = {}
+    for tool_name in allowed_tools:
+        cfg = tools.get(tool_name, {})
+        hints[tool_name] = {
+            "defaults": cfg.get("defaults", {}),
+            "expansion_guidance": cfg.get("expansion_guidance", ""),
+            "priority": cfg.get("investigation_priority", 50),
+        }
+    return hints
+
+
+def _coverage_count(risk_label_definition: dict[str, Any], observations: list[dict[str, Any]]) -> int:
+    groups = risk_label_definition.get("coverage_tool_groups", [])
+    if not groups:
+        return 0
+    used = {str(o.get("tool_name", "")) for o in observations}
+    covered = 0
+    for group in groups:
+        if any(tool in used for tool in group):
+            covered += 1
+    return covered
+
+
+def _can_finalize(state: InvestigationState) -> tuple[bool, str]:
+    observations = state.get("tool_observations", [])
+    label_def = state.get("risk_label_definition", {})
+    min_iterations = int(label_def.get("min_iterations_before_finalize", 2))
+    min_coverage = int(label_def.get("min_coverage_groups_before_finalize", 2))
+    cur = int(state.get("iteration", 0))
+    max_it = int(state.get("max_iterations", 3))
+    if cur >= max_it:
+        return True, "max iterations reached"
+    if cur < min_iterations:
+        return False, f"need at least {min_iterations} iterations before finalize"
+    coverage = _coverage_count(label_def, observations)
+    if coverage < min_coverage:
+        return False, f"need at least {min_coverage} evidence families, current={coverage}"
+    return True, "coverage satisfied"
+
+
+def _fallback_exploration_action(state: InvestigationState) -> dict[str, Any]:
+    used = [str(o.get("tool_name", "")) for o in state.get("tool_observations", [])]
+    unused = [t for t in state.get("allowed_tools", []) if t not in used]
+    pick = (unused[0] if unused else (state.get("allowed_tools", ["tool_round_amount_txn"])[0]))
+    return {
+        "action": "tool_call",
+        "tool_name": pick,
+        "arguments": {
+            "customer_id": state["customer_id"],
+            "transactions_path": state["transactions_path"],
+        },
+    }
+
+
 def _build_txn_profile(transactions_path: str, customer_id: str) -> dict[str, Any]:
     sql_stats = f"""
 WITH base AS (
@@ -158,6 +214,7 @@ def _init_context_node(state: InvestigationState) -> InvestigationState:
     txn_profile = _build_txn_profile(state["transactions_path"], state["customer_id"])
     guidance = _risk_label_guidance(state["risk_label"])
     label_def = get_risk_label_spec(state["risk_label"])
+    strategy_hints = _tool_strategy_hints(registry, allowed_tools)
 
     return {
         "allowed_tools": allowed_tools,
@@ -165,6 +222,8 @@ def _init_context_node(state: InvestigationState) -> InvestigationState:
         "txn_profile": txn_profile,
         "risk_label_guidance": guidance,
         "risk_label_definition": label_def,
+        "tool_strategy_hints": strategy_hints,
+        "planning_feedback": "Start with broad but risk-relevant evidence collection.",
         "messages": [
             SystemMessage(content="You are an AML ReAct agent. Use tools or finalize."),
             HumanMessage(
@@ -200,6 +259,8 @@ def _agent_node(state: InvestigationState) -> InvestigationState:
                 txn_profile=state.get("txn_profile", {}),
                 risk_label_guidance=state.get("risk_label_guidance", ""),
                 risk_label_definition=state.get("risk_label_definition", {}),
+                tool_strategy_hints=state.get("tool_strategy_hints", {}),
+                planning_feedback=state.get("planning_feedback", ""),
                 allowed_tools=state.get("allowed_tools", []),
                 tool_observations=state.get("tool_observations", []),
                 iteration=state.get("iteration", 0),
@@ -238,14 +299,26 @@ def _agent_node(state: InvestigationState) -> InvestigationState:
         planner_source = "mock_fallback"
 
     if action.get("action") == "finalize":
-        final = fallback_finalize(action.get("reason", "planner finalized"))
-        return {
-            "done": True,
-            "stop_reason": final["reason"],
-            "planner_source": planner_source,
-            "planner_action": action,
-            "messages": [AIMessage(content=json.dumps(final))],
-        }
+        allowed, why = _can_finalize(state)
+        if not allowed:
+            action = _fallback_exploration_action(state)
+            planner_source = f"{planner_source}_finalize_overridden"
+            feedback = (
+                f"Finalize rejected by controller: {why}. "
+                "Run another tool call with changed scope/parameters."
+            )
+        else:
+            final = fallback_finalize(action.get("reason", "planner finalized"))
+            return {
+                "done": True,
+                "stop_reason": final["reason"],
+                "planner_source": planner_source,
+                "planner_action": action,
+                "planning_feedback": "Finalize accepted.",
+                "messages": [AIMessage(content=json.dumps(final))],
+            }
+    else:
+        feedback = state.get("planning_feedback", "")
 
     tool_name = action.get("tool_name")
     arguments = action.get("arguments", {})
@@ -313,7 +386,12 @@ def _agent_node(state: InvestigationState) -> InvestigationState:
             }
         ],
     )
-    return {"messages": [ai_msg], "planner_source": planner_source, "planner_action": action}
+    return {
+        "messages": [ai_msg],
+        "planner_source": planner_source,
+        "planner_action": action,
+        "planning_feedback": feedback,
+    }
 
 
 def _observe_node(state: InvestigationState) -> InvestigationState:
@@ -386,6 +464,11 @@ def _decide_node(state: InvestigationState) -> InvestigationState:
 
     observations = state.get("tool_observations", [])
     min_before_empty_stop = int(state.get("risk_label_definition", {}).get("min_iterations_before_no_result_stop", 1))
+    label_def = state.get("risk_label_definition", {})
+    min_cov = int(label_def.get("min_coverage_groups_before_no_result_stop", 2))
+    coverage = _coverage_count(label_def, observations)
+
+    feedback = "Continue investigation."
     if len(observations) >= 2:
         prev = observations[-2]
         last = observations[-1]
@@ -394,12 +477,35 @@ def _decide_node(state: InvestigationState) -> InvestigationState:
             and prev.get("row_count") == last.get("row_count")
             and prev.get("sample_txn_ids", []) == last.get("sample_txn_ids", [])
         ):
-            return {"done": True, "stop_reason": "stable repeated observation"}
+            return {
+                "planning_feedback": (
+                    "Last two observations are identical. Do not repeat same tool+args; "
+                    "switch tool or broaden parameters."
+                )
+            }
 
-    if observations and observations[-1].get("row_count", 0) == 0 and cur >= min_before_empty_stop:
-        return {"done": True, "stop_reason": "no useful results"}
+    zero_streak = 0
+    for obs in reversed(observations):
+        if int(obs.get("row_count", 0)) == 0:
+            zero_streak += 1
+            continue
+        break
 
-    return {}
+    if observations and observations[-1].get("row_count", 0) == 0:
+        feedback = (
+            "Latest tool returned 0 rows. Next step must widen parameters or switch tool family "
+            "to cross-validate with counterparties/high-value patterns."
+        )
+
+    if (
+        observations
+        and cur >= min_before_empty_stop
+        and zero_streak >= 2
+        and coverage >= min_cov
+    ):
+        return {"done": True, "stop_reason": "no useful results after cross-validation", "planning_feedback": feedback}
+
+    return {"planning_feedback": feedback}
 
 
 def _route_after_decide(state: InvestigationState) -> str:

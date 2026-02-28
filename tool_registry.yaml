@@ -17,6 +17,8 @@ tools:
   tool_round_amount_txn:
     kind: template_sql
     template: templates/round_amt.sql
+    investigation_priority: 80
+    expansion_guidance: "If sparse, reduce min_amount by 20-40% or increase limit."
     param_schema:
       min_amount: float
       limit: int
@@ -27,6 +29,8 @@ tools:
   tool_time_window_txn:
     kind: template_sql
     template: templates/time_window.sql
+    investigation_priority: 70
+    expansion_guidance: "Increase window_days 30->60->90 for persistence checks."
     param_schema:
       window_days: int
       limit: int
@@ -37,6 +41,8 @@ tools:
   tool_structuring_burst:
     kind: template_sql
     template: templates/structuring_burst.sql
+    investigation_priority: 90
+    expansion_guidance: "Widen window_minutes 1440->2880 and relax min_txn_count 6->4 if needed."
     param_schema:
       window_minutes: int
       min_txn_count: int
@@ -53,6 +59,8 @@ tools:
   tool_counterparty_txn:
     kind: template_sql
     template: templates/counterparty.sql
+    investigation_priority: 75
+    expansion_guidance: "Start from top counterparty, then rotate to top 3 counterparties."
     param_schema:
       counter_party: str
       limit: int
@@ -63,6 +71,8 @@ tools:
   tool_high_value_txn:
     kind: template_sql
     template: templates/high_value.sql
+    investigation_priority: 65
+    expansion_guidance: "Lower min_amount stepwise to include more boundary cases."
     param_schema:
       min_amount: float
       limit: int
@@ -72,6 +82,8 @@ tools:
 
   tool_sql_query_freeform:
     kind: free_sql
+    investigation_priority: 60
+    expansion_guidance: "Use targeted where_clause; keep single-table readonly and avoid broad scans."
     param_schema:
       where_clause: str
       limit: int

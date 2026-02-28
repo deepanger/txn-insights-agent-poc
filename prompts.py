@@ -11,7 +11,8 @@ PLANNER_PROMPT = ChatPromptTemplate.from_messages(
             (
                 "You are an AML ReAct planner. "
                 "Return strict JSON only without markdown. "
-                "Schema: either tool_call or finalize."
+                "Schema: either tool_call or finalize. "
+                "Prioritize evidence coverage, not early termination."
             ),
         ),
         (
@@ -37,8 +38,15 @@ Context:
 - prior_observations: {prior_observations}
 
 Decision requirements:
-- Explain why this tool is selected for current playbook step.
-- Prefer collecting new evidence over repeating identical calls.
+- Always prefer new evidence and avoid duplicate tool+args calls.
+- If last call had 0 rows or no new txn_id, you MUST switch tool or widen parameters.
+- Before finalize, ensure at least 2 evidence families were checked unless max iterations reached.
+- Use tool_strategy_hints to decide safe parameter expansion direction.
+- planner_feedback is mandatory guidance from graph-level control logic.
+
+Extra context:
+- tool_strategy_hints: {tool_strategy_hints}
+- planner_feedback: {planner_feedback}
 """.strip(),
         ),
     ]
