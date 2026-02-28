@@ -1,6 +1,6 @@
 # txn-insights-agent-poc
 
-AML Investigation Agent POC，基于 **LangGraph ToolNode + DuckDB + Claude(可选)**。
+AML Investigation Agent POC，基于 **LangGraph ToolNode + DuckDB + LLM(Anthropic/Gemini，可选)**。
 
 ![LangGraph Workflow](./graph_visualization.png)
 
@@ -31,9 +31,9 @@ cp .env.example .env
 ```
 
 可用变量：
-- `ANTHROPIC_API_KEY`（启用真实 LLM 时必填）
-- `ANTHROPIC_BASE_URL`（可选）
-- `ANTHROPIC_MODEL`（可选）
+- `LLM_PROVIDER`：`anthropic`（默认）或 `gemini`
+- `ANTHROPIC_API_KEY` / `ANTHROPIC_BASE_URL` / `ANTHROPIC_MODEL`
+- `GEMINI_API_KEY` / `GEMINI_BASE_URL` / `GEMINI_MODEL`
 
 ## 数据准备
 使用风险标签驱动的 mock 生成器创建 POC 数据（含可疑样本与对照样本）：

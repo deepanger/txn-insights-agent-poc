@@ -61,10 +61,16 @@ Do not re-introduce large intermediate state fields unless required.
 - Must enforce field whitelist and parenthesis-depth checks.
 
 ## LLM and dotenv
+- `LLM_PROVIDER`:
+  - `anthropic` (default)
+  - `gemini`
 - `.env` keys:
   - `ANTHROPIC_API_KEY` (required for live LLM)
   - `ANTHROPIC_BASE_URL` (optional)
   - `ANTHROPIC_MODEL` (optional)
+  - `GEMINI_API_KEY` (required when `LLM_PROVIDER=gemini`)
+  - `GEMINI_BASE_URL` (optional, default Google Generative Language API)
+  - `GEMINI_MODEL` (optional)
 - Example file: `.env.example`.
 - If LLM config fails, planner must safely fallback to mock behavior.
 
