@@ -1,6 +1,6 @@
 # txn-insights-agent-poc
 
-AML Investigation Agent POC，基于 **LangGraph ToolNode + DuckDB + LLM(Anthropic/Gemini，可选)**。
+AML Investigation Agent POC，基于 **LangGraph ToolNode + DuckDB + Gemini(可选)**。
 
 ![LangGraph Workflow](./graph_visualization.png)
 
@@ -13,7 +13,7 @@ AML Investigation Agent POC，基于 **LangGraph ToolNode + DuckDB + LLM(Anthrop
   - 受控 free-SQL 工具（仅 where_clause，带安全校验）
 - 每个 `risk_label` 绑定约 10 个调查工具（核心工具 + 聚合/关联分析工具）
 - 每个 `risk_label` 具备详细定义和调查 playbook（不是简单描述）
-- 支持 `.env` 配置 Claude API，缺失时自动回退 mock planner
+- 支持 `.env` 配置 Gemini API，缺失时自动回退 mock planner
 
 ## 环境要求
 - Python 3.11+
@@ -31,9 +31,10 @@ cp .env.example .env
 ```
 
 可用变量：
-- `LLM_PROVIDER`：`anthropic`（默认）或 `gemini`
-- `ANTHROPIC_API_KEY` / `ANTHROPIC_BASE_URL` / `ANTHROPIC_MODEL`
-- `GEMINI_API_KEY` / `GEMINI_BASE_URL` / `GEMINI_MODEL`
+- `GEMINI_API_KEY`（启用真实 LLM 时必填）
+- `GEMINI_BASE_URL`（可选）
+- `GEMINI_PROXY`（可选，显式代理地址，优先于系统代理环境变量）
+- `GEMINI_MODEL`（可选）
 
 ## 数据准备
 使用风险标签驱动的 mock 生成器创建 POC 数据（含可疑样本与对照样本）：
@@ -122,7 +123,7 @@ uv run python scripts/eval_performance.py \
 - `tools_sql.py`：所有 ToolNode 工具实现与 SQL 安全校验
 - `tool_registry.yaml`：`risk_label -> allowed_tools` 与工具元数据
 - `tool_registry.py`：registry 加载与参数校验
-- `llm_utils.py`：dotenv + Claude 调用与 planner 协议
+- `llm_utils.py`：dotenv + Gemini 调用与 planner 协议
 - `templates/*.sql`：模板 SQL
 - `docs/AML_Investigation_Agent_POC_PRD.md`：PRD
 - `docs/IMPLEMENTATION_PLAN.md`：实施计划

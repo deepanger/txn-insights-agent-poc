@@ -15,9 +15,9 @@ from llm_utils import (
     LLMConfigError,
     fallback_finalize,
     plan_next_action_mock,
-    plan_next_action_with_claude,
+    plan_next_action_with_llm,
     summarize_report_mock,
-    summarize_report_with_claude,
+    summarize_report_with_llm,
 )
 from risk_labels import get_risk_label_spec
 from state import InvestigationState
@@ -336,7 +336,7 @@ def _agent_node(state: InvestigationState) -> InvestigationState:
     use_llm = bool(state.get("use_llm", False))
     try:
         if use_llm:
-            action = plan_next_action_with_claude(
+            action = plan_next_action_with_llm(
                 risk_label=state["risk_label"],
                 customer_id=state["customer_id"],
                 customer_profile=state.get("customer_profile", {}),
@@ -639,7 +639,7 @@ def _summary_node(state: InvestigationState) -> InvestigationState:
 
     if state.get("use_llm", False):
         try:
-            report = summarize_report_with_claude(
+            report = summarize_report_with_llm(
                 customer_id=state["customer_id"],
                 risk_label=state["risk_label"],
                 tool_observations=observations,

@@ -2,19 +2,16 @@ from __future__ import annotations
 
 import json
 import os
-import urllib.error
-import urllib.parse
-import urllib.request
 from typing import Any, Literal
 
-from anthropic import Anthropic
 from dotenv import load_dotenv
+from google import genai
 from langchain_core.output_parsers import JsonOutputParser
 from pydantic import BaseModel, Field
+
 from prompts import PLANNER_PROMPT, SUMMARY_PROMPT
 
-DEFAULT_MODEL = "claude-3-5-sonnet-20241022"
-DEFAULT_GEMINI_MODEL = "gemini-1.5-pro"
+DEFAULT_MODEL = "gemini-2.5-flash"
 
 
 class LLMConfigError(Exception):
@@ -53,120 +50,78 @@ def _extract_json(text: str) -> dict[str, Any]:
     return json.loads(text[start : end + 1])
 
 
-def _get_client() -> Anthropic:
-    api_key = os.getenv("ANTHROPIC_API_KEY")
+def _get_client() -> genai.Client:
+    api_key = os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY")
     if not api_key:
-        raise LLMConfigError("missing ANTHROPIC_API_KEY (set in .env)")
-
-    base_url = os.getenv("ANTHROPIC_BASE_URL")
+        raise LLMConfigError("missing GEMINI_API_KEY or GOOGLE_API_KEY (set in .env)")
+    base_url = os.getenv("GEMINI_BASE_URL")
+    # Explicit proxy support: prefer GEMINI_PROXY, fallback to common proxy env vars.
+    proxy = (
+        os.getenv("GEMINI_PROXY")
+        or os.getenv("HTTPS_PROXY")
+        or os.getenv("HTTP_PROXY")
+        or os.getenv("ALL_PROXY")
+    )
+    http_options: dict[str, Any] = {}
     if base_url:
-        return Anthropic(api_key=api_key, base_url=base_url)
-    return Anthropic(api_key=api_key)
+        http_options["base_url"] = base_url
+    if proxy:
+        http_options["client_args"] = {"proxy": proxy}
+        http_options["async_client_args"] = {"proxy": proxy}
+    if http_options:
+        return genai.Client(api_key=api_key, http_options=http_options)
+    return genai.Client(api_key=api_key)
 
 
-def _get_provider() -> str:
-    return os.getenv("LLM_PROVIDER", "anthropic").strip().lower()
+def _extract_text_from_response(resp: Any) -> str:
+    text = getattr(resp, "text", None)
+    if text and str(text).strip():
+        return str(text).strip()
+
+    chunks: list[str] = []
+    for c in getattr(resp, "candidates", []) or []:
+        content = getattr(c, "content", None)
+        parts = getattr(content, "parts", None) if content else None
+        for p in parts or []:
+            t = getattr(p, "text", None)
+            if t:
+                chunks.append(str(t))
+    out = "\n".join(chunks).strip()
+    if not out:
+        raise ValueError(f"gemini response missing text: {resp}")
+    return out
 
 
-def _call_anthropic_text(
+def _gemini_generate_text(
     *,
     system_prompt: str,
     user_prompt: str,
     model_name: str,
-    max_tokens: int,
+    max_output_tokens: int,
     temperature: float,
 ) -> str:
     client = _get_client()
-    resp = client.messages.create(
-        model=model_name,
-        max_tokens=max_tokens,
-        temperature=temperature,
-        system=system_prompt,
-        messages=[{"role": "user", "content": user_prompt}],
-    )
-    text_chunks: list[str] = []
-    for block in resp.content:
-        if getattr(block, "type", "") == "text":
-            text_chunks.append(block.text)
-    return "\n".join(text_chunks).strip()
-
-
-def _call_gemini_text(
-    *,
-    system_prompt: str,
-    user_prompt: str,
-    model_name: str,
-    max_tokens: int,
-    temperature: float,
-) -> str:
-    api_key = os.getenv("GEMINI_API_KEY")
-    if not api_key:
-        raise LLMConfigError("missing GEMINI_API_KEY (set in .env)")
-
-    base_url = os.getenv("GEMINI_BASE_URL", "https://generativelanguage.googleapis.com").rstrip("/")
-    endpoint = f"{base_url}/v1beta/models/{model_name}:generateContent?key={urllib.parse.quote(api_key)}"
-    payload = {
-        "systemInstruction": {"parts": [{"text": system_prompt}]},
-        "contents": [{"role": "user", "parts": [{"text": user_prompt}]}],
-        "generationConfig": {
-            "temperature": temperature,
-            "maxOutputTokens": max_tokens,
-        },
-    }
-    req = urllib.request.Request(
-        endpoint,
-        data=json.dumps(payload).encode("utf-8"),
-        headers={"Content-Type": "application/json"},
-        method="POST",
+    prompt = (
+        "[System Instructions]\n"
+        f"{system_prompt}\n\n"
+        "[User Request]\n"
+        f"{user_prompt}"
     )
     try:
-        with urllib.request.urlopen(req, timeout=120) as resp:
-            body = resp.read().decode("utf-8")
-    except urllib.error.HTTPError as e:
-        detail = e.read().decode("utf-8", errors="replace")
-        raise ValueError(f"gemini http error {e.code}: {detail}") from e
-    except urllib.error.URLError as e:
-        raise ValueError(f"gemini request failed: {e}") from e
-
-    data = json.loads(body)
-    candidates = data.get("candidates", [])
-    if not candidates:
-        raise ValueError(f"gemini response missing candidates: {data}")
-    content = candidates[0].get("content", {})
-    parts = content.get("parts", [])
-    texts = [str(p.get("text", "")) for p in parts if p.get("text")]
-    if not texts:
-        raise ValueError(f"gemini response missing text: {data}")
-    return "\n".join(texts).strip()
-
-
-def _call_llm_text(
-    *,
-    system_prompt: str,
-    user_prompt: str,
-    model_name: str,
-    max_tokens: int,
-    temperature: float,
-) -> str:
-    provider = _get_provider()
-    if provider == "gemini":
-        return _call_gemini_text(
-            system_prompt=system_prompt,
-            user_prompt=user_prompt,
-            model_name=model_name,
-            max_tokens=max_tokens,
-            temperature=temperature,
+        resp = client.models.generate_content(
+            model=model_name,
+            contents=prompt,
+            config={
+                "temperature": temperature,
+                "max_output_tokens": max_output_tokens,
+            },
         )
-    return _call_anthropic_text(
-        system_prompt=system_prompt,
-        user_prompt=user_prompt,
-        model_name=model_name,
-        max_tokens=max_tokens,
-        temperature=temperature,
-    )
+    except Exception as e:
+        raise ValueError(f"gemini request failed: {e}") from e
+    return _extract_text_from_response(resp)
 
 
-def plan_next_action_with_claude(
+def plan_next_action_with_llm(
     *,
     risk_label: str,
     customer_id: str,
@@ -183,11 +138,7 @@ def plan_next_action_with_claude(
     env_file: str = ".env",
 ) -> dict[str, Any]:
     load_env(env_file)
-    provider = _get_provider()
-    if provider == "gemini":
-        model_name = model or os.getenv("GEMINI_MODEL") or DEFAULT_GEMINI_MODEL
-    else:
-        model_name = model or os.getenv("ANTHROPIC_MODEL") or DEFAULT_MODEL
+    model_name = model or os.getenv("GEMINI_MODEL") or DEFAULT_MODEL
 
     rendered = PLANNER_PROMPT.format_messages(
         risk_label=risk_label,
@@ -206,17 +157,17 @@ def plan_next_action_with_claude(
     system_prompt = rendered[0].content
     user_prompt = rendered[1].content
 
-    raw_text = _call_llm_text(
+    raw_text = _gemini_generate_text(
         system_prompt=system_prompt,
         user_prompt=user_prompt,
         model_name=model_name,
-        max_tokens=500,
+        max_output_tokens=500,
         temperature=0,
     )
+
     try:
         action = PLANNER_PARSER.parse(raw_text)
     except Exception:
-        # Compatibility fallback for partially formatted outputs.
         action = _extract_json(raw_text)
 
     if action.get("action") not in {"tool_call", "finalize"}:
@@ -273,7 +224,7 @@ def fallback_finalize(reason: str) -> dict[str, Any]:
     }
 
 
-def summarize_report_with_claude(
+def summarize_report_with_llm(
     *,
     customer_id: str,
     risk_label: str,
@@ -284,11 +235,7 @@ def summarize_report_with_claude(
     env_file: str = ".env",
 ) -> str:
     load_env(env_file)
-    provider = _get_provider()
-    if provider == "gemini":
-        model_name = model or os.getenv("GEMINI_MODEL") or DEFAULT_GEMINI_MODEL
-    else:
-        model_name = model or os.getenv("ANTHROPIC_MODEL") or DEFAULT_MODEL
+    model_name = model or os.getenv("GEMINI_MODEL") or DEFAULT_MODEL
 
     rendered = SUMMARY_PROMPT.format_messages(
         customer_id=customer_id,
@@ -300,11 +247,11 @@ def summarize_report_with_claude(
     system_prompt = rendered[0].content
     user_prompt = rendered[1].content
 
-    return _call_llm_text(
+    return _gemini_generate_text(
         system_prompt=system_prompt,
         user_prompt=user_prompt,
         model_name=model_name,
-        max_tokens=900,
+        max_output_tokens=900,
         temperature=0,
     )
 

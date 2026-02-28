@@ -23,7 +23,7 @@ def test_satisfied_finalize_stops_immediately(monkeypatch):
     def _mock_finalize(**_: object):
         return {"action": "finalize", "satisfied": True, "reason": "enough evidence"}
 
-    monkeypatch.setattr("graph.plan_next_action_with_claude", _mock_finalize)
+    monkeypatch.setattr("graph.plan_next_action_with_llm", _mock_finalize)
     monkeypatch.setattr("graph.plan_next_action_mock", lambda **_: {"action": "tool_call", "tool_name": "tool_round_amount_txn", "arguments": {}})
 
     out = run_investigation(

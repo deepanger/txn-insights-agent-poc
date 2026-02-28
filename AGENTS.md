@@ -12,7 +12,7 @@ This file captures the implementation-critical conventions for this repository s
 
 ## Stack and Runtime
 - Python managed by `uv`.
-- Core libs: `langgraph`, `langchain-core`, `duckdb`, `jinja2`, `anthropic`, `python-dotenv`.
+- Core libs: `langgraph`, `langchain-core`, `duckdb`, `jinja2`, `google-genai`, `python-dotenv`.
 - Run setup:
   - `uv sync`
 - Run tests:
@@ -61,15 +61,10 @@ Do not re-introduce large intermediate state fields unless required.
 - Must enforce field whitelist and parenthesis-depth checks.
 
 ## LLM and dotenv
-- `LLM_PROVIDER`:
-  - `anthropic` (default)
-  - `gemini`
 - `.env` keys:
-  - `ANTHROPIC_API_KEY` (required for live LLM)
-  - `ANTHROPIC_BASE_URL` (optional)
-  - `ANTHROPIC_MODEL` (optional)
-  - `GEMINI_API_KEY` (required when `LLM_PROVIDER=gemini`)
+  - `GEMINI_API_KEY` (required for live LLM)
   - `GEMINI_BASE_URL` (optional, default Google Generative Language API)
+  - `GEMINI_PROXY` (optional, explicit outbound proxy)
   - `GEMINI_MODEL` (optional)
 - Example file: `.env.example`.
 - If LLM config fails, planner must safely fallback to mock behavior.
