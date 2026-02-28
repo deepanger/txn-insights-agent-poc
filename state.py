@@ -1,6 +1,8 @@
 from __future__ import annotations
 
-from typing import Any
+from typing import Annotated, Any
+from langchain_core.messages import AnyMessage
+from langgraph.graph.message import add_messages
 from typing_extensions import TypedDict
 
 
@@ -17,7 +19,7 @@ class InvestigationState(TypedDict, total=False):
     allow_free_sql: bool
 
     # Runtime
-    messages: list[Any]
+    messages: Annotated[list[AnyMessage], add_messages]
     iteration: int
     done: bool
     allowed_tools: list[str]
@@ -27,4 +29,5 @@ class InvestigationState(TypedDict, total=False):
     # Observations and output
     tool_observations: list[dict[str, Any]]
     final_summary: str
+    final_report: str
     final_txn_ids: list[str]

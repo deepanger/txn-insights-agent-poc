@@ -51,6 +51,8 @@ def main() -> None:
     print(f"tool_observations={out.get('tool_observations', [])}")
     print(f"summary={out.get('final_summary', 'unknown')}")
     print(f"sample_txn_ids={out.get('final_txn_ids', [])[:10]}")
+    print("report=")
+    print(out.get("final_report", ""))
 
 
 if __name__ == "__main__":

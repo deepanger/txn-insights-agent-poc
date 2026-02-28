@@ -13,6 +13,8 @@ from llm_utils import (
     fallback_finalize,
     plan_next_action_mock,
     plan_next_action_with_claude,
+    summarize_report_mock,
+    summarize_report_with_claude,
 )
 from state import InvestigationState
 from tool_registry import (
@@ -209,24 +211,69 @@ def _decide_node(state: InvestigationState) -> InvestigationState:
 
 
 def _route_after_decide(state: InvestigationState) -> str:
-    return "report" if state.get("done") else "agent"
+    return "summary" if state.get("done") else "agent"
 
 
 def _route_after_agent(state: InvestigationState) -> str:
-    return "report" if state.get("done") else "tools"
+    return "summary" if state.get("done") else "tools"
 
 
-def _report_node(state: InvestigationState) -> InvestigationState:
+def _to_transcript(messages: list[Any]) -> list[dict[str, Any]]:
+    out: list[dict[str, Any]] = []
+    for m in messages:
+        role = "unknown"
+        if isinstance(m, SystemMessage):
+            role = "system"
+        elif isinstance(m, HumanMessage):
+            role = "human"
+        elif isinstance(m, AIMessage):
+            role = "ai"
+        elif isinstance(m, ToolMessage):
+            role = "tool"
+        out.append(
+            {
+                "role": role,
+                "content": str(getattr(m, "content", "")),
+                "tool_calls": getattr(m, "tool_calls", None),
+            }
+        )
+    return out
+
+
+def _summary_node(state: InvestigationState) -> InvestigationState:
     observations = state.get("tool_observations", [])
-    if not observations:
-        summary = "no anomaly"
+    txn_ids = state.get("final_txn_ids", [])
+    transcript = _to_transcript(state.get("messages", []))
+
+    if state.get("use_llm", False):
+        try:
+            report = summarize_report_with_claude(
+                customer_id=state["customer_id"],
+                risk_label=state["risk_label"],
+                tool_observations=observations,
+                candidate_txn_ids=txn_ids,
+                transcript=transcript,
+                model=state.get("llm_model"),
+                env_file=state.get("env_file", ".env"),
+            )
+        except Exception:
+            report = summarize_report_mock(
+                customer_id=state["customer_id"],
+                risk_label=state["risk_label"],
+                tool_observations=observations,
+                candidate_txn_ids=txn_ids,
+            )
     else:
-        total = sum(int(o.get("row_count", 0)) for o in observations)
-        if total == 0:
-            summary = "no anomaly"
-        else:
-            summary = f"found suspicious activity across {len(observations)} tool calls"
-    return {"final_summary": summary}
+        report = summarize_report_mock(
+            customer_id=state["customer_id"],
+            risk_label=state["risk_label"],
+            tool_observations=observations,
+            candidate_txn_ids=txn_ids,
+        )
+
+    total = sum(int(o.get("row_count", 0)) for o in observations)
+    final_summary = "no anomaly" if total == 0 else f"found suspicious activity across {len(observations)} tool calls"
+    return {"final_report": report, "final_summary": final_summary}
 
 
 def build_graph():
@@ -239,15 +286,15 @@ def build_graph():
     g.add_node("tools", tool_node)
     g.add_node("observe", _observe_node)
     g.add_node("decide", _decide_node)
-    g.add_node("report", _report_node)
+    g.add_node("summary", _summary_node)
 
     g.add_edge(START, "init_context")
     g.add_edge("init_context", "agent")
-    g.add_conditional_edges("agent", _route_after_agent, {"tools": "tools", "report": "report"})
+    g.add_conditional_edges("agent", _route_after_agent, {"tools": "tools", "summary": "summary"})
     g.add_edge("tools", "observe")
     g.add_edge("observe", "decide")
-    g.add_conditional_edges("decide", _route_after_decide, {"agent": "agent", "report": "report"})
-    g.add_edge("report", END)
+    g.add_conditional_edges("decide", _route_after_decide, {"agent": "agent", "summary": "summary"})
+    g.add_edge("summary", END)
 
     return g.compile()
 

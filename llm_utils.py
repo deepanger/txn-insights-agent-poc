@@ -127,3 +127,79 @@ def fallback_finalize(reason: str) -> dict[str, Any]:
         "satisfied": False,
         "reason": reason,
     }
+
+
+def summarize_report_with_claude(
+    *,
+    customer_id: str,
+    risk_label: str,
+    tool_observations: list[dict[str, Any]],
+    candidate_txn_ids: list[str],
+    transcript: list[dict[str, Any]],
+    model: str | None = None,
+    env_file: str = ".env",
+) -> str:
+    load_env(env_file)
+    client = _get_client()
+    model_name = model or os.getenv("ANTHROPIC_MODEL") or DEFAULT_MODEL
+
+    system_prompt = (
+        "You are an AML investigation assistant. "
+        "Write a concise human-readable report. "
+        "Only cite txn_id from provided candidate_txn_ids."
+    )
+    user_prompt = f"""
+Generate a report with sections:
+1) Investigation Scope
+2) Key Findings
+3) Evidence (must include real txn_id)
+4) Conclusion
+
+Context:
+- customer_id: {customer_id}
+- risk_label: {risk_label}
+- candidate_txn_ids: {candidate_txn_ids}
+- tool_observations: {tool_observations}
+- transcript: {transcript[-12:]}
+
+Rules:
+- If no suspicious evidence, state no anomaly.
+- Do not invent txn_id outside candidate_txn_ids.
+""".strip()
+
+    resp = client.messages.create(
+        model=model_name,
+        max_tokens=900,
+        temperature=0,
+        system=system_prompt,
+        messages=[{"role": "user", "content": user_prompt}],
+    )
+    text_chunks: list[str] = []
+    for block in resp.content:
+        if getattr(block, "type", "") == "text":
+            text_chunks.append(block.text)
+    return "\n".join(text_chunks).strip()
+
+
+def summarize_report_mock(
+    *,
+    customer_id: str,
+    risk_label: str,
+    tool_observations: list[dict[str, Any]],
+    candidate_txn_ids: list[str],
+) -> str:
+    total_rows = sum(int(o.get("row_count", 0)) for o in tool_observations)
+    if total_rows == 0:
+        return (
+            f"Investigation Scope: customer={customer_id}, risk_label={risk_label}\n"
+            "Key Findings: no suspicious evidence found across tool calls.\n"
+            "Evidence: none.\n"
+            "Conclusion: no anomaly."
+        )
+    cited = candidate_txn_ids[:5]
+    return (
+        f"Investigation Scope: customer={customer_id}, risk_label={risk_label}\n"
+        f"Key Findings: suspicious signals detected in {len(tool_observations)} tool calls.\n"
+        f"Evidence: cited txn_id={cited}\n"
+        "Conclusion: escalate for analyst review."
+    )
