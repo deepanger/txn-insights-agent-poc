@@ -53,6 +53,7 @@ def plan_next_action_with_claude(
     customer_id: str,
     customer_profile: dict[str, Any],
     risk_label_guidance: str,
+    risk_label_definition: dict[str, Any],
     allowed_tools: list[str],
     tool_observations: list[dict[str, Any]],
     iteration: int,
@@ -68,6 +69,7 @@ def plan_next_action_with_claude(
         customer_id=customer_id,
         customer_profile=customer_profile,
         risk_label_guidance=risk_label_guidance,
+        risk_label_definition=risk_label_definition,
         allowed_tools=allowed_tools,
         iteration=iteration,
         prior_observations=tool_observations[-3:],
@@ -105,19 +107,33 @@ def plan_next_action_mock(
     customer_id: str,
     transactions_path: str,
     risk_label: str,
+    iteration: int,
+    risk_label_definition: dict[str, Any],
 ) -> dict[str, Any]:
-    preferred = {
-        "round_amount": "tool_round_amount_txn",
-        "structuring": "tool_time_window_txn",
-    }.get(risk_label)
-    tool_name = preferred if preferred in allowed_tools else (allowed_tools[0] if allowed_tools else "tool_round_amount_txn")
+    playbook = risk_label_definition.get("playbook_steps", [])
+    preferred_tools: list[str] = []
+    if playbook:
+        idx = min(max(iteration, 0), len(playbook) - 1)
+        preferred_tools = list(playbook[idx].get("preferred_tools", []))
+    if not preferred_tools:
+        preferred_tools = {
+            "round_amount": ["tool_round_amount_txn", "tool_time_window_txn"],
+            "structuring": ["tool_time_window_txn", "tool_counterparty_txn"],
+        }.get(risk_label, [])
+
+    tool_name = ""
+    for t in preferred_tools:
+        if t in allowed_tools:
+            tool_name = t
+            break
+    if not tool_name:
+        tool_name = allowed_tools[0] if allowed_tools else "tool_round_amount_txn"
     return {
         "action": "tool_call",
         "tool_name": tool_name,
         "arguments": {
             "customer_id": customer_id,
             "transactions_path": transactions_path,
-            "min_amount": 1000,
             "limit": 50,
         },
     }

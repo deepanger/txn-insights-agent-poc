@@ -24,14 +24,20 @@ Return one JSON object in one of these forms:
 Constraints:
 - tool_name must be one of: {allowed_tools}
 - Keep arguments safe and simple
+- Follow the risk label playbook. Do not skip Step 1 without a strong reason.
 
 Context:
 - risk_label: {risk_label}
 - customer_id: {customer_id}
 - customer_profile: {customer_profile}
 - risk_label_guidance: {risk_label_guidance}
+- risk_label_definition: {risk_label_definition}
 - iteration: {iteration}
 - prior_observations: {prior_observations}
+
+Decision requirements:
+- Explain why this tool is selected for current playbook step.
+- Prefer collecting new evidence over repeating identical calls.
 """.strip(),
         ),
     ]

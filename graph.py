@@ -17,6 +17,7 @@ from llm_utils import (
     summarize_report_mock,
     summarize_report_with_claude,
 )
+from risk_labels import get_risk_label_spec
 from state import InvestigationState
 from tool_registry import (
     ToolRegistryError,
@@ -42,17 +43,8 @@ def _load_customer_profile(kyc_path: str, customer_id: str) -> dict[str, Any]:
 
 
 def _risk_label_guidance(risk_label: str) -> str:
-    guidance_map = {
-        "round_amount": (
-            "Focus on integer amounts and threshold breaches. "
-            "Prefer tools that validate round-value behavior and supporting context."
-        ),
-        "structuring": (
-            "Focus on high-frequency transfers over short windows and potential split transactions. "
-            "Prefer time-window and counterparty concentration tools."
-        ),
-    }
-    return guidance_map.get(risk_label, "Focus on tools aligned with the provided risk label.")
+    spec = get_risk_label_spec(risk_label)
+    return str(spec.get("investigation_objective", "Focus on tools aligned with the provided risk label."))
 
 
 def _init_context_node(state: InvestigationState) -> InvestigationState:
@@ -64,18 +56,21 @@ def _init_context_node(state: InvestigationState) -> InvestigationState:
     allowed_tools = get_allowed_tools(registry, state["risk_label"])
     customer_profile = _load_customer_profile(state.get("kyc_path", "data/poc_kyc.csv"), state["customer_id"])
     guidance = _risk_label_guidance(state["risk_label"])
+    label_def = get_risk_label_spec(state["risk_label"])
 
     return {
         "allowed_tools": allowed_tools,
         "customer_profile": customer_profile,
         "risk_label_guidance": guidance,
+        "risk_label_definition": label_def,
         "messages": [
             SystemMessage(content="You are an AML ReAct agent. Use tools or finalize."),
             HumanMessage(
                 content=(
                     f"Investigate customer={state['customer_id']} risk_label={state['risk_label']}.\n"
                     f"customer_profile={customer_profile}\n"
-                    f"risk_label_guidance={guidance}"
+                    f"risk_label_guidance={guidance}\n"
+                    f"risk_label_definition={label_def}"
                 )
             ),
         ],
@@ -99,6 +94,7 @@ def _agent_node(state: InvestigationState) -> InvestigationState:
                 customer_id=state["customer_id"],
                 customer_profile=state.get("customer_profile", {}),
                 risk_label_guidance=state.get("risk_label_guidance", ""),
+                risk_label_definition=state.get("risk_label_definition", {}),
                 allowed_tools=state.get("allowed_tools", []),
                 tool_observations=state.get("tool_observations", []),
                 iteration=state.get("iteration", 0),
@@ -111,6 +107,8 @@ def _agent_node(state: InvestigationState) -> InvestigationState:
                 customer_id=state["customer_id"],
                 transactions_path=state["transactions_path"],
                 risk_label=state["risk_label"],
+                iteration=state.get("iteration", 0),
+                risk_label_definition=state.get("risk_label_definition", {}),
             )
     except (LLMConfigError, ValueError, Exception):
         action = plan_next_action_mock(
@@ -118,6 +116,8 @@ def _agent_node(state: InvestigationState) -> InvestigationState:
             customer_id=state["customer_id"],
             transactions_path=state["transactions_path"],
             risk_label=state["risk_label"],
+            iteration=state.get("iteration", 0),
+            risk_label_definition=state.get("risk_label_definition", {}),
         )
 
     if action.get("action") == "finalize":
