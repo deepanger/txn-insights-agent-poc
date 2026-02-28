@@ -1,0 +1,20 @@
+risk_labels:
+  round_amount:
+    allowed_tools:
+      - tool_round_amount_txn
+  structuring:
+    allowed_tools:
+      - tool_structuring_stub
+
+tools:
+  tool_round_amount_txn:
+    template: templates/round_amt.sql
+    defaults:
+      min_amount: 1000
+      limit: 50
+
+  tool_structuring_stub:
+    template: templates/round_amt.sql
+    defaults:
+      min_amount: 9000
+      limit: 50
