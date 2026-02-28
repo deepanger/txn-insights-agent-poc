@@ -1,6 +1,8 @@
 risk_labels:
   round_amount:
     allowed_tools:
+      - tool_monthly_in_out_summary
+      - tool_monthly_burst_summary
       - tool_round_amount_txn
       - tool_time_window_txn
       - tool_high_value_txn
@@ -14,6 +16,8 @@ risk_labels:
       - tool_sql_query_freeform
   structuring:
     allowed_tools:
+      - tool_monthly_in_out_summary
+      - tool_monthly_burst_summary
       - tool_structuring_burst
       - tool_time_window_txn
       - tool_counterparty_txn
@@ -35,6 +39,7 @@ tools:
     param_schema:
       min_amount: float
       limit: int
+      target_month: str
     defaults:
       min_amount: 5000
       limit: 100
@@ -47,6 +52,7 @@ tools:
     param_schema:
       window_days: int
       limit: int
+      target_month: str
     defaults:
       window_days: 30
       limit: 100
@@ -62,6 +68,7 @@ tools:
       min_total_amount: float
       single_txn_cap: float
       limit: int
+      target_month: str
     defaults:
       window_minutes: 1440
       min_txn_count: 6
@@ -77,6 +84,7 @@ tools:
     param_schema:
       counter_party: str
       limit: int
+      target_month: str
     defaults:
       counter_party: ""
       limit: 100
@@ -89,6 +97,7 @@ tools:
     param_schema:
       min_amount: float
       limit: int
+      target_month: str
     defaults:
       min_amount: 50000
       limit: 100
@@ -166,7 +175,36 @@ tools:
       min_repeat: int
       tolerance_ratio: float
       limit: int
+      target_month: str
     defaults:
       min_repeat: 3
       tolerance_ratio: 0.02
       limit: 50
+
+  tool_monthly_in_out_summary:
+    kind: template_sql
+    template: templates/monthly_in_out_summary.sql
+    investigation_priority: 95
+    expansion_guidance: "Start investigation from this monthly overview before month drill-down."
+    param_schema:
+      limit: int
+    defaults:
+      limit: 12
+
+  tool_monthly_burst_summary:
+    kind: template_sql
+    template: templates/monthly_burst_summary.sql
+    investigation_priority: 94
+    expansion_guidance: "Use burst-month ranking to pick suspicious months for deeper checks."
+    param_schema:
+      window_minutes: int
+      min_txn_count: int
+      min_total_amount: float
+      single_txn_cap: float
+      limit: int
+    defaults:
+      window_minutes: 1440
+      min_txn_count: 6
+      min_total_amount: 50000
+      single_txn_cap: 10000
+      limit: 12

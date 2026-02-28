@@ -63,10 +63,34 @@ def _run_query(sql: str) -> dict[str, Any]:
         idx = cols.index("txn_id") if "txn_id" in cols else None
         sample = [str(r[idx]) for r in rows[:5]] if idx is not None else []
         preview: list[dict[str, Any]] = []
+        preview_fields = {
+            "txn_id",
+            "txn_dt",
+            "txn_month",
+            "period_start",
+            "amount",
+            "amount_num",
+            "counter_party",
+            "txn_type",
+            "direction",
+            "customer_id",
+            "txn_count",
+            "in_count",
+            "out_count",
+            "in_volume",
+            "out_volume",
+            "total_amount",
+            "max_amount",
+            "burst_bucket_count",
+            "burst_txn_count",
+            "burst_total_amount",
+            "max_bucket_txn_count",
+            "max_bucket_total_amount",
+        }
         for r in rows[:3]:
             item: dict[str, Any] = {}
             for i, c in enumerate(cols):
-                if c in {"txn_id", "txn_dt", "amount", "counter_party", "txn_type", "direction", "customer_id"}:
+                if c in preview_fields:
                     v = r[i]
                     if isinstance(v, (dt.datetime, dt.date)):
                         v = v.isoformat(sep=" ")
@@ -170,6 +194,7 @@ def tool_round_amount_txn(
     transactions_path: str,
     min_amount: float = 1000,
     limit: int = 50,
+    target_month: str = "",
 ) -> dict[str, Any]:
     """Find round amount transactions for one customer."""
     args = {
@@ -177,6 +202,7 @@ def tool_round_amount_txn(
         "transactions_path": transactions_path,
         "min_amount": min_amount,
         "limit": limit,
+        "target_month": target_month,
     }
     sql = _render_template("round_amt.sql", **args)
     payload = _run_query(sql)
@@ -189,6 +215,7 @@ def tool_time_window_txn(
     transactions_path: str,
     window_days: int = 7,
     limit: int = 50,
+    target_month: str = "",
 ) -> dict[str, Any]:
     """Query transactions in a customer-relative recent time window."""
     args = {
@@ -196,6 +223,7 @@ def tool_time_window_txn(
         "transactions_path": transactions_path,
         "window_days": window_days,
         "limit": limit,
+        "target_month": target_month,
     }
     sql = _render_template("time_window.sql", **args)
     payload = _run_query(sql)
@@ -211,6 +239,7 @@ def tool_structuring_burst(
     min_total_amount: float = 20000,
     single_txn_cap: float = 10000,
     limit: int = 50,
+    target_month: str = "",
 ) -> dict[str, Any]:
     """Find structuring-like bursts across full history (not based on current time)."""
     args = {
@@ -221,6 +250,7 @@ def tool_structuring_burst(
         "min_total_amount": min_total_amount,
         "single_txn_cap": single_txn_cap,
         "limit": limit,
+        "target_month": target_month,
     }
     sql = _render_template("structuring_burst.sql", **args)
     payload = _run_query(sql)
@@ -233,6 +263,7 @@ def tool_counterparty_txn(
     transactions_path: str,
     counter_party: str,
     limit: int = 50,
+    target_month: str = "",
 ) -> dict[str, Any]:
     """Query transactions between customer and one counterparty."""
     args = {
@@ -240,6 +271,7 @@ def tool_counterparty_txn(
         "transactions_path": transactions_path,
         "counter_party": counter_party,
         "limit": limit,
+        "target_month": target_month,
     }
     sql = _render_template("counterparty.sql", **args)
     payload = _run_query(sql)
@@ -252,6 +284,7 @@ def tool_high_value_txn(
     transactions_path: str,
     min_amount: float = 10000,
     limit: int = 50,
+    target_month: str = "",
 ) -> dict[str, Any]:
     """Query high-value transactions for one customer."""
     args = {
@@ -259,6 +292,7 @@ def tool_high_value_txn(
         "transactions_path": transactions_path,
         "min_amount": min_amount,
         "limit": limit,
+        "target_month": target_month,
     }
     sql = _render_template("high_value.sql", **args)
     payload = _run_query(sql)
@@ -413,6 +447,7 @@ def tool_linked_pattern(
     min_repeat: int = 3,
     tolerance_ratio: float = 0.02,
     limit: int = 50,
+    target_month: str = "",
 ) -> dict[str, Any]:
     """Find repeated amount+counterparty linked transaction patterns."""
     args = {
@@ -421,10 +456,53 @@ def tool_linked_pattern(
         "min_repeat": min_repeat,
         "tolerance_ratio": tolerance_ratio,
         "limit": limit,
+        "target_month": target_month,
     }
     sql = _render_template("linked_pattern.sql", **args)
     payload = _run_query(sql)
     return _result("tool_linked_pattern", args, payload)
+
+
+@tool
+def tool_monthly_in_out_summary(
+    customer_id: str,
+    transactions_path: str,
+    limit: int = 12,
+) -> dict[str, Any]:
+    """Monthly in/out profile aggregation for long-horizon investigation."""
+    args = {
+        "customer_id": customer_id,
+        "transactions_path": transactions_path,
+        "limit": limit,
+    }
+    sql = _render_template("monthly_in_out_summary.sql", **args)
+    payload = _run_query(sql)
+    return _result("tool_monthly_in_out_summary", args, payload)
+
+
+@tool
+def tool_monthly_burst_summary(
+    customer_id: str,
+    transactions_path: str,
+    window_minutes: int = 1440,
+    min_txn_count: int = 6,
+    min_total_amount: float = 50000,
+    single_txn_cap: float = 10000,
+    limit: int = 12,
+) -> dict[str, Any]:
+    """Monthly summary of structuring-like burst buckets."""
+    args = {
+        "customer_id": customer_id,
+        "transactions_path": transactions_path,
+        "window_minutes": window_minutes,
+        "min_txn_count": min_txn_count,
+        "min_total_amount": min_total_amount,
+        "single_txn_cap": single_txn_cap,
+        "limit": limit,
+    }
+    sql = _render_template("monthly_burst_summary.sql", **args)
+    payload = _run_query(sql)
+    return _result("tool_monthly_burst_summary", args, payload)
 
 
 TOOL_MAP = {
@@ -440,4 +518,6 @@ TOOL_MAP = {
     "tool_top_counterparty": tool_top_counterparty,
     "tool_recent_spike": tool_recent_spike,
     "tool_linked_pattern": tool_linked_pattern,
+    "tool_monthly_in_out_summary": tool_monthly_in_out_summary,
+    "tool_monthly_burst_summary": tool_monthly_burst_summary,
 }

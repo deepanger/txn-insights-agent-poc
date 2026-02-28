@@ -43,6 +43,8 @@ Decision requirements:
 - Before finalize, ensure at least 2 evidence families were checked unless max iterations reached.
 - Use tool_strategy_hints to decide safe parameter expansion direction.
 - planner_feedback is mandatory guidance from graph-level control logic.
+- Prefer month-level aggregate tools first, then drill down with `target_month` (YYYY-MM).
+- If monthly tools show anomalous month, next call should investigate that month explicitly.
 
 Extra context:
 - tool_strategy_hints: {tool_strategy_hints}

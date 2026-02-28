@@ -23,15 +23,15 @@ RISK_LABEL_SPECS: dict[str, dict[str, Any]] = {
         "playbook_steps": [
             {
                 "step": 1,
-                "goal": "Establish baseline round-amount evidence",
-                "preferred_tools": ["tool_round_amount_txn", "tool_frequency_summary", "tool_daily_agg"],
-                "notes": "Start with conservative threshold from KYC risk_rating and job.",
+                "goal": "Build monthly anomaly map first",
+                "preferred_tools": ["tool_monthly_in_out_summary", "tool_monthly_burst_summary"],
+                "notes": "Identify suspicious months before drilling into any specific transactions.",
             },
             {
                 "step": 2,
-                "goal": "Check medium-term temporal clustering",
-                "preferred_tools": ["tool_time_window_txn", "tool_recent_spike", "tool_top_counterparty"],
-                "notes": "Use at least 30-day view to verify sustained concentration.",
+                "goal": "Drill down on selected suspicious month",
+                "preferred_tools": ["tool_round_amount_txn", "tool_time_window_txn", "tool_recent_spike"],
+                "notes": "Pass target_month (YYYY-MM) when deeper investigation is needed.",
             },
             {
                 "step": 3,
@@ -61,6 +61,7 @@ RISK_LABEL_SPECS: dict[str, dict[str, Any]] = {
         "min_iterations_before_no_result_stop": 2,
         "min_coverage_groups_before_no_result_stop": 2,
         "coverage_tool_groups": [
+            ["tool_monthly_in_out_summary", "tool_monthly_burst_summary"],
             ["tool_round_amount_txn", "tool_frequency_summary", "tool_daily_agg"],
             ["tool_time_window_txn", "tool_recent_spike"],
             ["tool_counterparty_txn", "tool_top_counterparty"],
@@ -85,15 +86,15 @@ RISK_LABEL_SPECS: dict[str, dict[str, Any]] = {
         "playbook_steps": [
             {
                 "step": 1,
-                "goal": "Identify daily burst patterns over full history",
-                "preferred_tools": ["tool_structuring_burst", "tool_frequency_summary", "tool_daily_agg"],
-                "notes": "Start with day-level windows and count+total+single-txn cap conditions.",
+                "goal": "Build monthly burst map first",
+                "preferred_tools": ["tool_monthly_burst_summary", "tool_monthly_in_out_summary"],
+                "notes": "Use month-level aggregates to locate high-risk periods.",
             },
             {
                 "step": 2,
-                "goal": "Identify concentrated counterparties",
-                "preferred_tools": ["tool_counterparty_txn", "tool_top_counterparty", "tool_linked_pattern"],
-                "notes": "Check if splitting routes through same counterparty set.",
+                "goal": "Drill down on selected suspicious month",
+                "preferred_tools": ["tool_structuring_burst", "tool_counterparty_txn", "tool_top_counterparty", "tool_linked_pattern"],
+                "notes": "Pass target_month (YYYY-MM) and validate counterparty concentration.",
             },
             {
                 "step": 3,
@@ -123,6 +124,7 @@ RISK_LABEL_SPECS: dict[str, dict[str, Any]] = {
         "min_iterations_before_no_result_stop": 3,
         "min_coverage_groups_before_no_result_stop": 2,
         "coverage_tool_groups": [
+            ["tool_monthly_burst_summary", "tool_monthly_in_out_summary"],
             ["tool_structuring_burst", "tool_frequency_summary", "tool_daily_agg"],
             ["tool_counterparty_txn", "tool_top_counterparty", "tool_linked_pattern"],
             ["tool_high_value_txn", "tool_time_window_txn", "tool_recent_spike", "tool_in_out_ratio", "tool_sql_query_freeform"],

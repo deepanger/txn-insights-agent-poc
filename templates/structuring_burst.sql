@@ -22,6 +22,15 @@ WITH base AS (
   WHERE t.customer_id = '{{ customer_id }}'
     AND direction = 'out'
     AND TRY_CAST(amount AS DOUBLE) IS NOT NULL
+    {% if target_month %}
+    AND STRFTIME(
+      COALESCE(
+        TRY_CAST(txn_dt AS TIMESTAMP),
+        TRY_STRPTIME(CAST(txn_dt AS VARCHAR), '%Y/%m/%d %H:%M')
+      ),
+      '%Y-%m'
+    ) = '{{ target_month }}'
+    {% endif %}
 ),
 bucketed AS (
   SELECT

@@ -307,7 +307,7 @@ def _init_context_node(state: InvestigationState) -> InvestigationState:
         "risk_label_guidance": guidance,
         "risk_label_definition": label_def,
         "tool_strategy_hints": strategy_hints,
-        "planning_feedback": "Start with broad but risk-relevant evidence collection.",
+        "planning_feedback": "Start with monthly aggregate tools, then drill down suspicious months.",
         "messages": [
             SystemMessage(content="You are an AML ReAct agent. Use tools or finalize."),
             HumanMessage(

@@ -17,6 +17,15 @@ WITH typed AS (
     null_padding=true
   ) t
   WHERE t.customer_id = '{{ customer_id }}'
+    {% if target_month %}
+    AND STRFTIME(
+      COALESCE(
+        TRY_CAST(txn_dt AS TIMESTAMP),
+        TRY_STRPTIME(CAST(txn_dt AS VARCHAR), '%Y/%m/%d %H:%M')
+      ),
+      '%Y-%m'
+    ) = '{{ target_month }}'
+    {% endif %}
 ),
 grouped AS (
   SELECT

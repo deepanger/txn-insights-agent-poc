@@ -17,6 +17,15 @@ FROM read_csv(
 ) AS t
 WHERE t.customer_id = '{{ customer_id }}'
   AND t.counter_party = '{{ counter_party }}'
+  {% if target_month %}
+  AND STRFTIME(
+    COALESCE(
+      TRY_CAST(t.txn_dt AS TIMESTAMP),
+      TRY_STRPTIME(CAST(t.txn_dt AS VARCHAR), '%Y/%m/%d %H:%M')
+    ),
+    '%Y-%m'
+  ) = '{{ target_month }}'
+  {% endif %}
 ORDER BY COALESCE(
   TRY_CAST(t.txn_dt AS TIMESTAMP),
   TRY_STRPTIME(CAST(t.txn_dt AS VARCHAR), '%Y/%m/%d %H:%M')
