@@ -103,3 +103,12 @@ Do not re-introduce large intermediate state fields unless required.
 - Keep docs in sync:
   - `docs/AML_Investigation_Agent_POC_PRD.md`
   - `docs/IMPLEMENTATION_PLAN.md`
+
+## Recent Lessons (2026-02)
+- LLM provider is Gemini-only. Do not re-introduce Anthropic/Claude paths or docs.
+- Default model is `gemini-2.5-flash` unless user explicitly overrides `GEMINI_MODEL`.
+- Proxy may be required in some environments. Support and document `GEMINI_PROXY` (and fallback to `HTTPS_PROXY`/`HTTP_PROXY`/`ALL_PROXY`).
+- Keep execution progress observable:
+  - Add node-level logs for `init_context`, `agent`, `tools/observe`, `decide`, `summary`.
+  - Expose CLI logging control via `--log-level`.
+- When user asks for sequencing like "commit first, then continue", commit current stable changes before starting the next modification batch.
