@@ -1,13 +1,13 @@
 customer_id,job,age,risk_rating,entity_type,entity_name,bank_id,total_txn_count,laundering_txn_count,laundering_ratio
-100428A08,Engineer,41,high,Partnership,Partnership #13278,115,128,34,0.2656
-100428660,Engineer,30,high,Individual,Individual #28289,229,128,25,0.1953
-CUST000001,Analyst,61,high,Partnership,Partnership #81482,759,128,30,0.2344
-CUST000002,Analyst,37,high,Corporation,Corporation #13905,033,128,26,0.2031
-CUST000003,Analyst,59,high,Individual,Individual #88907,518,96,24,0.2500
-CUST000004,Engineer,58,high,Individual,Individual #95181,734,96,24,0.2500
-CUST000005,Consultant,41,high,Corporation,Corporation #68878,226,96,24,0.2500
-CUST000006,Engineer,51,high,Individual,Individual #30926,778,96,24,0.2500
-CUST000007,Operator,30,medium,Corporation,Corporation #38221,160,104,0,0.0000
-CUST000008,Operator,40,low,Corporation,Corporation #57052,100,104,0,0.0000
-CUST000009,Analyst,48,low,Partnership,Partnership #80284,471,104,0,0.0000
-CUST000010,Consultant,47,low,Partnership,Partnership #92397,301,104,0,0.0000
+100428A08,Trader,38,high,Partnership,Partnership #46048,026,21,2,0.0952
+100428660,Engineer,58,high,Individual,Individual #98696,105,2977,563,0.1891
+CUST000001,Trader,38,high,Individual,Individual #22280,031,152,14,0.0921
+CUST000002,Engineer,58,high,Partnership,Partnership #95181,204,694,107,0.1542
+CUST000003,Trader,51,high,Corporation,Corporation #10851,829,34,12,0.3529
+CUST000004,Analyst,29,high,Corporation,Corporation #54118,981,340,22,0.0647
+CUST000005,Analyst,53,high,Corporation,Corporation #44671,619,35,12,0.3429
+CUST000006,Operator,47,high,Partnership,Partnership #82357,081,35,12,0.3429
+CUST000007,Analyst,38,low,Partnership,Partnership #47930,792,27,0,0.0000
+CUST000008,Operator,37,low,Corporation,Corporation #58520,167,493,0,0.0000
+CUST000009,Engineer,34,medium,Partnership,Partnership #89840,074,2527,0,0.0000
+CUST000010,Engineer,59,low,Individual,Individual #93886,948,396,0,0.0000

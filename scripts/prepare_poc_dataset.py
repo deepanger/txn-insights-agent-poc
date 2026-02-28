@@ -61,6 +61,7 @@ class CustomerSpec:
     job: str
     age: int
     risk_rating: str
+    target_txn_count: int
 
 
 def parse_args() -> argparse.Namespace:
@@ -116,6 +117,20 @@ def _build_customer_specs(args: argparse.Namespace, rng: random.Random) -> list[
             ptype = "control"
             risk = rng.choice(["low", "medium"])
         entity_type = rng.choice(["Individual", "Corporation", "Partnership"])
+        # Guarantee high variance across customers:
+        # first one tiny (~20-30), second one very large (~3000), others mixed.
+        if idx == 0:
+            target_txn = rng.randint(20, 30)
+        elif idx == 1:
+            target_txn = rng.randint(2600, 3000)
+        else:
+            roll = rng.random()
+            if roll < 0.25:
+                target_txn = rng.randint(20, 35)
+            elif roll < 0.75:
+                target_txn = rng.randint(120, 700)
+            else:
+                target_txn = rng.randint(1200, 3000)
         specs.append(
             CustomerSpec(
                 customer_id=cid,
@@ -126,9 +141,30 @@ def _build_customer_specs(args: argparse.Namespace, rng: random.Random) -> list[
                 job=rng.choice(["Analyst", "Trader", "Operator", "Manager", "Consultant", "Engineer"]),
                 age=rng.randint(24, 61),
                 risk_rating=risk,
+                target_txn_count=target_txn,
             )
         )
     return specs
+
+
+def _split_counts(total: int, buckets: int, rng: random.Random) -> list[int]:
+    if buckets <= 0:
+        return []
+    weights = [rng.uniform(0.6, 1.6) for _ in range(buckets)]
+    s = sum(weights)
+    counts = [max(1, int(total * w / s)) for w in weights]
+    diff = total - sum(counts)
+    i = 0
+    while diff != 0:
+        j = i % buckets
+        if diff > 0:
+            counts[j] += 1
+            diff -= 1
+        elif counts[j] > 1:
+            counts[j] -= 1
+            diff += 1
+        i += 1
+    return counts
 
 
 def _row(
@@ -169,10 +205,19 @@ def _gen_round_amount_customer(
 ) -> tuple[list[dict[str, str]], int]:
     rows: list[dict[str, str]] = []
     heavy_month = rng.randint(max(0, months - 2), months - 1)
+    monthly_counts = _split_counts(spec.target_txn_count, months, rng)
+    monthly_counts[heavy_month] = int(monthly_counts[heavy_month] * 1.35)
+    rebalance = sum(monthly_counts) - spec.target_txn_count
+    if rebalance > 0:
+        for i in range(months):
+            if i != heavy_month and rebalance > 0 and monthly_counts[i] > 1:
+                cut = min(rebalance, max(1, int(monthly_counts[i] * 0.15)))
+                monthly_counts[i] -= cut
+                rebalance -= cut
     hot_cp = f"{spec.customer_id}_CP_HOT"
     for m in range(months):
         month_base = _month_start(start_month, m)
-        base_n = 24 if m != heavy_month else 56
+        base_n = max(1, monthly_counts[m])
         for i in range(base_n):
             day = rng.randint(1, 26)
             ts = month_base + timedelta(days=day - 1, hours=rng.randint(0, 23), minutes=rng.randint(0, 59))
@@ -213,10 +258,13 @@ def _gen_structuring_customer(
 ) -> tuple[list[dict[str, str]], int]:
     rows: list[dict[str, str]] = []
     burst_month = rng.randint(max(0, months - 2), months - 1)
+    monthly_counts = _split_counts(spec.target_txn_count, months, rng)
     for m in range(months):
         month_base = _month_start(start_month, m)
+        burst_n = max(12, int(monthly_counts[m] * 0.35)) if m == burst_month else 0
+        base_n = max(1, monthly_counts[m] - burst_n)
         # Background normal traffic.
-        for _ in range(18):
+        for _ in range(base_n):
             day = rng.randint(1, 26)
             ts = month_base + timedelta(days=day - 1, hours=rng.randint(0, 23), minutes=rng.randint(0, 59))
             txn_seq += 1
@@ -236,10 +284,13 @@ def _gen_structuring_customer(
             )
 
         if m == burst_month:
-            for burst_day in [5, 11, 18]:
+            burst_groups = max(2, min(10, burst_n // 8))
+            per_group = max(6, burst_n // burst_groups)
+            for g in range(burst_groups):
+                burst_day = min(26, 3 + g * 2 + rng.randint(0, 1))
                 cp = f"{spec.customer_id}_STRUCT_CP_{rng.randint(1, 4):02d}"
-                start_ts = month_base + timedelta(days=burst_day - 1, hours=9, minutes=rng.randint(0, 20))
-                for k in range(8):
+                start_ts = month_base + timedelta(days=burst_day - 1, hours=9 + (g % 6), minutes=rng.randint(0, 20))
+                for k in range(per_group):
                     ts = start_ts + timedelta(minutes=35 * k + rng.randint(0, 6))
                     amt = round(rng.uniform(8200, 9800), 2)  # below 10k cap
                     txn_seq += 1
@@ -268,9 +319,10 @@ def _gen_control_customer(
     txn_seq: int,
 ) -> tuple[list[dict[str, str]], int]:
     rows: list[dict[str, str]] = []
+    monthly_counts = _split_counts(spec.target_txn_count, months, rng)
     for m in range(months):
         month_base = _month_start(start_month, m)
-        for _ in range(26):
+        for _ in range(max(1, monthly_counts[m])):
             day = rng.randint(1, 26)
             ts = month_base + timedelta(days=day - 1, hours=rng.randint(0, 23), minutes=rng.randint(0, 59))
             # Avoid clear round/integer-heavy and avoid repeated burst behavior.
@@ -363,6 +415,11 @@ def main() -> None:
     print(f"structuring_customers={args.struct_customers}")
     print(f"control_customers={args.customers - args.round_customers - args.struct_customers}")
     print(f"transactions={len(txn_rows)}")
+    by_customer: dict[str, int] = defaultdict(int)
+    for row in txn_rows:
+        by_customer[row["customer_id"]] += 1
+    print(f"min_customer_txn={min(by_customer.values())}")
+    print(f"max_customer_txn={max(by_customer.values())}")
     print("Outputs:")
     print(f"- {out_trans_path}")
     print(f"- {out_kyc_path}")
