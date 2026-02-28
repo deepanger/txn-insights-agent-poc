@@ -46,3 +46,33 @@ def get_allowed_tools(registry: dict[str, Any], risk_label: str) -> list[str]:
     if risk_label not in labels:
         raise ToolRegistryError(f"unknown risk_label: {risk_label}")
     return list(labels[risk_label].get("allowed_tools", []))
+
+
+def get_tool_config(registry: dict[str, Any], tool_name: str) -> dict[str, Any]:
+    tools = registry.get("tools", {})
+    if tool_name not in tools:
+        raise ToolRegistryError(f"tool definition missing: {tool_name}")
+    return tools[tool_name]
+
+
+def validate_tool_args(tool_config: dict[str, Any], args: dict[str, Any]) -> tuple[bool, str]:
+    schema = tool_config.get("param_schema", {})
+    if not schema:
+        return True, "ok"
+
+    type_map = {
+        "str": str,
+        "int": int,
+        "float": (int, float),
+        "bool": bool,
+    }
+    for key, expected in schema.items():
+        if key not in args:
+            continue
+        py_type = type_map.get(expected)
+        if py_type is None:
+            return False, f"unknown type in schema for {key}: {expected}"
+        if not isinstance(args[key], py_type):
+            return False, f"invalid type for {key}: expected {expected}"
+
+    return True, "ok"
