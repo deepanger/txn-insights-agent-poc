@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import datetime as dt
 import re
 from pathlib import Path
 from typing import Any
@@ -66,7 +67,10 @@ def _run_query(sql: str) -> dict[str, Any]:
             item: dict[str, Any] = {}
             for i, c in enumerate(cols):
                 if c in {"txn_id", "txn_dt", "amount", "counter_party", "txn_type", "direction", "customer_id"}:
-                    item[c] = r[i]
+                    v = r[i]
+                    if isinstance(v, (dt.datetime, dt.date)):
+                        v = v.isoformat(sep=" ")
+                    item[c] = v
             if item:
                 preview.append(item)
 

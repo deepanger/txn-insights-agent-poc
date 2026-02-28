@@ -16,6 +16,21 @@ FROM read_csv(
   null_padding=true
 ) AS t
 WHERE t.customer_id = '{{ customer_id }}'
-  AND TRY_STRPTIME(t.txn_dt, '%Y/%m/%d %H:%M') >= NOW() - INTERVAL '{{ window_days }} days'
-ORDER BY TRY_STRPTIME(t.txn_dt, '%Y/%m/%d %H:%M') DESC
+QUALIFY
+  COALESCE(
+    TRY_CAST(t.txn_dt AS TIMESTAMP),
+    TRY_STRPTIME(CAST(t.txn_dt AS VARCHAR), '%Y/%m/%d %H:%M')
+  ) >= (
+    MAX(
+      COALESCE(
+        TRY_CAST(t.txn_dt AS TIMESTAMP),
+        TRY_STRPTIME(CAST(t.txn_dt AS VARCHAR), '%Y/%m/%d %H:%M')
+      )
+    ) OVER (PARTITION BY t.customer_id)
+    - INTERVAL '{{ window_days }} days'
+  )
+ORDER BY COALESCE(
+  TRY_CAST(t.txn_dt AS TIMESTAMP),
+  TRY_STRPTIME(CAST(t.txn_dt AS VARCHAR), '%Y/%m/%d %H:%M')
+) DESC
 LIMIT {{ limit }};

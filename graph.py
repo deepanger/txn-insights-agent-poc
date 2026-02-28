@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import csv
+import ast
 import json
 from pathlib import Path
 from typing import Any
@@ -64,7 +65,10 @@ WITH base AS (
 ),
 typed AS (
   SELECT
-    TRY_STRPTIME(txn_dt, '%Y/%m/%d %H:%M') AS txn_ts,
+    COALESCE(
+      TRY_CAST(txn_dt AS TIMESTAMP),
+      TRY_STRPTIME(CAST(txn_dt AS VARCHAR), '%Y/%m/%d %H:%M')
+    ) AS txn_ts,
     TRY_CAST(amount AS DOUBLE) AS amount_num,
     counter_party,
     direction,
@@ -302,14 +306,19 @@ def _observe_node(state: InvestigationState) -> InvestigationState:
     try:
         payload = json.loads(text)
     except json.JSONDecodeError:
-        payload = {
-            "tool_name": "unknown",
-            "args": {},
-            "row_count": 0,
-            "sample_txn_ids": [],
-            "summary": "tool returned non-json payload",
-            "error": text,
-        }
+        try:
+            payload = ast.literal_eval(text)
+            if not isinstance(payload, dict):
+                raise ValueError("non-dict tool payload")
+        except Exception:
+            payload = {
+                "tool_name": "unknown",
+                "args": {},
+                "row_count": 0,
+                "sample_txn_ids": [],
+                "summary": "tool returned non-json payload",
+                "error": text,
+            }
 
     obs = {
         "iteration": state.get("iteration", 0) + 1,

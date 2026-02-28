@@ -17,5 +17,8 @@ FROM read_csv(
 ) AS t
 WHERE t.customer_id = '{{ customer_id }}'
   AND t.counter_party = '{{ counter_party }}'
-ORDER BY TRY_STRPTIME(t.txn_dt, '%Y/%m/%d %H:%M') DESC
+ORDER BY COALESCE(
+  TRY_CAST(t.txn_dt AS TIMESTAMP),
+  TRY_STRPTIME(CAST(t.txn_dt AS VARCHAR), '%Y/%m/%d %H:%M')
+) DESC
 LIMIT {{ limit }};

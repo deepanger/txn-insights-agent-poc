@@ -51,7 +51,7 @@ uv run python scripts/prepare_poc_dataset.py --customers 10
 基础运行（mock planner）：
 ```bash
 uv run python main.py \
-  --customer-id 100428660 \
+  --customer-id 100428A08 \
   --risk-label round_amount \
   --kyc data/poc_kyc.csv \
   --max-iterations 3
@@ -60,7 +60,7 @@ uv run python main.py \
 启用 LLM planner：
 ```bash
 uv run python main.py \
-  --customer-id 100428660 \
+  --customer-id 100428A08 \
   --risk-label round_amount \
   --kyc data/poc_kyc.csv \
   --use-llm \
@@ -70,9 +70,10 @@ uv run python main.py \
 允许 free-SQL 工具：
 ```bash
 uv run python main.py \
-  --customer-id 100428660 \
-  --risk-label round_amount \
+  --customer-id 100428A08 \
+  --risk-label structuring \
   --kyc data/poc_kyc.csv \
+  --use-llm \
   --allow-free-sql
 ```
 
