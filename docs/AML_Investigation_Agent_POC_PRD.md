@@ -36,7 +36,7 @@
 - LLM ReAct 决策：基于增强 KYC 与上轮观察结果，选择工具并生成查询参数
 - 可选 WHERE 条件模式：LLM 提供受限 where 条件，由模板拼接执行
 - 迭代执行控制：支持最大轮次、提前停止（结果满意）
-- 无 API Key 时支持 `call_llm` Mock / 手工输入 JSON 参数
+- 无 API Key 时支持 `call_llm` Mock 模式
 
 ### 4.2 Out of Scope（本期不做）
 - 多租户、权限体系、审计系统
@@ -120,7 +120,7 @@
 - `where_clause` 必须通过安全校验：
   - 仅允许白名单字段与比较操作符
   - 禁止子查询、UNION、注释、DDL/DML 关键字
-  - 必须参数化执行，禁止拼接原始值
+  - 通过受限语法校验后执行（当前实现为受控拼接）
   - 仅允许单表只读查询（`transactions`），禁止 JOIN/子查询/UNION
 
 ### FR-7 Tool Execution Layer（工具执行层）
@@ -165,6 +165,7 @@
 6. `Observe`：记录结构化结果并写入 memory
 7. `Decide`：判断继续迭代或停止
 8. `Summary (LLM)`：汇总全部消息和观察结果，输出该 label 的可读调查报告
+   - 当前实现为最近 12 条消息 + 全部工具观察结果
 
 ### 8.2 设计原则
 - 单次只调查一个 risk label
@@ -181,7 +182,7 @@
 - `tools_node (ToolNode)`：执行注册工具
 - `observe_node`：提取工具结果摘要写入 observation
 - `decide_node`：判断继续迭代或停止
-- `summary_node`：读取 `state.messages + tool_observations` 生成可读报告（含真实 txn_id）
+- `summary_node`：读取最近消息窗口（当前 12 条）+ `tool_observations` 生成可读报告（含真实 txn_id）
 
 ### 8.3 ASCII 流程图
 ```text
@@ -291,7 +292,7 @@
 6. 零幻觉验证：
 - 报告中出现的 `txn_id` 必须在任一轮查询结果中真实存在。
 7. 可运行性验证：
-- 无 API Key 情况下可通过 Mock/手工 JSON 完成端到端流程。
+- 无 API Key 情况下可通过 Mock 完成端到端流程。
 
 ## 11. 交付物（Deliverables）
 - `main.py`（入口，`uv run` 启动）
@@ -330,21 +331,20 @@
 - 目标：生成可运行的小样本数据，默认约 10 个 customer，覆盖一定比例风险样本。
 - 输入文件：
   - `data/HI-Large_Trans.csv`
-  - `data/HI-Large_Patterns.txt`
   - `data/HI-Large_accounts.csv`
 - 输出文件：
   - `data/poc_transactions.csv`（下游查询用交易数据）
   - `data/poc_kyc.csv`（增强 KYC）
 - 核心步骤：
-  1. 扫描模式标签文件，收集可疑账户候选。
-  2. 流式扫描交易文件，统计账户交易次数与 laundering 次数。
-  3. 选择约 10 个 customer（风险样本 + 正常样本混合）。
-  4. 导出所选 customer 的交易子集并规范字段。
-  5. 结合账户信息生成增强 KYC（risk_rating、entity_type、统计字段）。
+  1. 流式扫描交易文件，统计账户交易次数与 laundering 次数。
+  2. 按最小交易笔数阈值随机抽取约 10 个 customer。
+  3. 导出所选 customer 的全部交易并规范字段。
+  4. 结合账户信息生成增强 KYC（risk_rating、entity_type、统计字段）。
 - 执行命令（示例）：
 ```bash
 python3 scripts/prepare_poc_dataset.py \
   --customers 10 \
-  --max-rows-per-customer 300 \
+  --min-txns 30 \
+  --max-export-scan-rows 0 \
   --seed 42
 ```

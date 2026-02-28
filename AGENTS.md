@@ -23,10 +23,10 @@ This file captures the implementation-critical conventions for this repository s
   - `{"action":"finalize","satisfied":bool,"reason":"..."}`
 
 ## State Contract (Minimal)
-Defined in `state.py`, keep it minimal:
-- Inputs: `customer_id`, `risk_label`, `registry_path`, `transactions_path`, `use_llm`, `llm_model`, `env_file`, `max_iterations`, `allow_free_sql`
-- Runtime: `messages`, `iteration`, `done`, `allowed_tools`, `stop_reason`, `last_error`
-- Outputs: `tool_observations`, `final_summary`, `final_txn_ids`
+Defined in `state.py`:
+- Inputs: `customer_id`, `risk_label`, `registry_path`, `transactions_path`, `kyc_path`, `use_llm`, `llm_model`, `env_file`, `max_iterations`, `allow_free_sql`
+- Runtime: `messages`, `iteration`, `done`, `allowed_tools`, `customer_profile`, `txn_profile`, `risk_label_guidance`, `risk_label_definition`, `tool_strategy_hints`, `planning_feedback`, `planner_source`, `planner_action`, `stop_reason`, `last_error`
+- Outputs: `tool_observations`, `final_summary`, `final_report`, `final_txn_ids`
 
 Do not re-introduce large intermediate state fields unless required.
 
@@ -44,7 +44,8 @@ Do not re-introduce large intermediate state fields unless required.
 ### Template tools
 - SQL rendered by Jinja templates under `templates/`.
 - Current templates include:
-  - `round_amt.sql`, `time_window.sql`, `counterparty.sql`, `high_value.sql`
+  - `round_amt.sql`, `time_window.sql`, `structuring_burst.sql`, `counterparty.sql`, `high_value.sql`
+  - `frequency_summary.sql`, `daily_agg.sql`, `in_out_ratio.sql`, `top_counterparty.sql`, `recent_spike.sql`, `linked_pattern.sql`
 
 ### Free-SQL tool
 - Use `tool_sql_query_freeform` with **where-clause only** input.

@@ -11,6 +11,7 @@ AML Investigation Agent POC，基于 **LangGraph ToolNode + DuckDB + Claude(可�
 - 支持两类工具：
   - 模板 SQL 工具（Jinja2 + DuckDB）
   - 受控 free-SQL 工具（仅 where_clause，带安全校验）
+- 每个 `risk_label` 绑定约 10 个调查工具（核心工具 + 聚合/关联分析工具）
 - 每个 `risk_label` 具备详细定义和调查 playbook（不是简单描述）
 - 支持 `.env` 配置 Claude API，缺失时自动回退 mock planner
 
@@ -99,5 +100,5 @@ uv run pytest -q
 ## 说明
 - `tool_sql_query_freeform` 只允许单表只读条件表达式，不允许 JOIN/UNION/子查询/DDL/DML。
 - Planner 先读取 `customer_profile(KYC)` 和 `risk_label_definition`，再决定下一步工具。
-- 最终报告由 `summary` 节点统一汇总全部消息与工具观察后生成，并引用真实 `txn_id`。
+- 最终报告由 `summary` 节点基于最近 12 条消息 + 全部工具观察生成，并引用真实 `txn_id`。
 - 当前为 POC，重点是可解释、可追溯、可迭代。
