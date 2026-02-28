@@ -136,7 +136,6 @@ def plan_next_action_mock(
         "arguments": {
             "customer_id": customer_id,
             "transactions_path": transactions_path,
-            "limit": 50,
         },
     }
 

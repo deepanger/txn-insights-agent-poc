@@ -18,6 +18,7 @@ RISK_LABEL_SPECS: dict[str, dict[str, Any]] = {
             "Repeated round amounts in short intervals",
             "Large round outbound cash-like payments",
             "Round transactions concentrated on few counterparties",
+            "Persistent round patterns across month-level history",
         ],
         "playbook_steps": [
             {
@@ -28,9 +29,9 @@ RISK_LABEL_SPECS: dict[str, dict[str, Any]] = {
             },
             {
                 "step": 2,
-                "goal": "Check recency and temporal clustering",
+                "goal": "Check medium-term temporal clustering",
                 "preferred_tools": ["tool_time_window_txn"],
-                "notes": "Use recent window to verify concentration in time.",
+                "notes": "Use at least 30-day view to verify sustained concentration.",
             },
             {
                 "step": 3,
@@ -53,23 +54,24 @@ RISK_LABEL_SPECS: dict[str, dict[str, Any]] = {
     "structuring": {
         "definition": (
             "Detect potential structuring/smurfing where funds are split into multiple "
-            "transactions to avoid detection thresholds over short time windows."
+            "transactions to avoid detection thresholds over short and medium time windows."
         ),
         "investigation_objective": (
-            "Confirm whether short-window transaction sequences indicate deliberate splitting."
+            "Confirm whether transaction sequences indicate deliberate splitting across intraday and multi-day horizons."
         ),
         "signals": [
             "Multiple transfers in short period",
             "Amounts clustered just below common thresholds",
             "Repeated counterparties during burst window",
             "Total in window exceeds threshold while single txns remain lower",
+            "Repeated near-threshold outflows across multiple days",
         ],
         "playbook_steps": [
             {
                 "step": 1,
-                "goal": "Identify short-window burst patterns over full history",
+                "goal": "Identify daily burst patterns over full history",
                 "preferred_tools": ["tool_structuring_burst"],
-                "notes": "Detect bursty outflow windows using count+total+single-txn cap conditions.",
+                "notes": "Start with day-level windows and count+total+single-txn cap conditions.",
             },
             {
                 "step": 2,
@@ -79,9 +81,9 @@ RISK_LABEL_SPECS: dict[str, dict[str, Any]] = {
             },
             {
                 "step": 3,
-                "goal": "Validate aggregate significance",
-                "preferred_tools": ["tool_high_value_txn", "tool_sql_query_freeform"],
-                "notes": "Use safe where-clause for focused aggregate evidence if needed.",
+                "goal": "Validate aggregate significance and medium-term persistence",
+                "preferred_tools": ["tool_high_value_txn", "tool_time_window_txn", "tool_sql_query_freeform"],
+                "notes": "Use high-value and 30-day contextual checks to confirm sustained behavior.",
             },
         ],
         "stop_conditions": [
