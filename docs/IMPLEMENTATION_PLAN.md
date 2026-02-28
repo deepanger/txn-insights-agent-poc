@@ -41,6 +41,14 @@
   - 不同 label 只能访问各自绑定工具。
   - 非绑定工具调用会被拒绝。
 
+### Phase 3.5：Risk Label 定义与调查剧本（0.5 天）
+- 目标：让规划不再“只看工具列表”，而是“按标签定义调查”。
+- 功能：新增 `risk_labels.py`，定义 `definition/objective/signals/playbook_steps/stop_conditions/required_evidence`。
+- 交付物：`risk_labels.py` + 在 `init_context` 加载逻辑。
+- DoD：
+  - Planner 输入包含 `customer_profile + risk_label_definition`。
+  - mock planner 可按 playbook 步骤切换工具。
+
 ### Phase 4：LangGraph 状态图骨架（1 天）
 - 目标：把流程迁移到图编排。
 - 功能：定义最小执行态 `state.py` 与 `graph.py`，接通基础节点：`init_context -> agent -> ToolNode -> observe -> decide -> report`。
@@ -75,8 +83,8 @@
 
 ### Phase 8：单标签 SAR 报告（0.5 天）
 - 目标：生成可追溯输出。
-- 功能：基于 observation 汇总生成单 label 报告，必须引用真实 `txn_id`。
-- 交付物：Reporter 模块。
+- 功能：新增 `summary_node`，基于 `state.messages + tool_observations` 汇总生成单 label 报告，必须引用真实 `txn_id`。
+- 交付物：Summary 模块。
 - DoD：
   - 报告含风险结论与证据说明。
   - 报告中的 `txn_id` 全部可在查询结果中找到。

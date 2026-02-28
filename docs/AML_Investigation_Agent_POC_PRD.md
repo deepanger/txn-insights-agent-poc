@@ -98,9 +98,21 @@
 - 输入：`risk_label`、增强 KYC、历史 observation、当前轮次上下文
 - 输出：单轮工具调用计划 JSON
 - 强制要求：
+  - 规划前必须先加载客户 KYC/profile，再做工具选择
+  - 必须读取当前 label 的详细定义与调查 playbook
   - 必须选择当前 label 白名单内工具
   - 必须输出工具参数（窗口、阈值、对手方、最小金额等）
   - 输出必须为可解析 JSON
+
+### FR-5.1 Risk Label Definition（标签定义与调查剧本）
+- 系统应维护 `risk label` 的结构化定义，至少包含：
+  - `definition`（风险定义）
+  - `investigation_objective`（调查目标）
+  - `signals`（关键异常信号）
+  - `playbook_steps`（按轮次调查步骤与优先工具）
+  - `stop_conditions`（可停止条件）
+  - `required_evidence`（报告所需证据）
+- Planner 每轮应参考上述定义，避免无意义重复调用。
 
 ### FR-6 SQL Parameter Mode（参数与 WHERE 条件模式）
 - 默认模式：LLM 输出结构化参数，由模板渲染 SQL。
@@ -146,12 +158,13 @@
 
 ### 8.1 ReAct Agent 循环（单标签）
 1. `Profile & Context Loading`：加载 KYC + 增强画像
-2. `Label Binding`：选择本次 `risk_label` 及其可用工具集
-3. `Plan (LLM)`：基于上下文选择下一工具并给出查询参数/where 条件
-4. `Act (Tool)`：调用 DuckDB 工具执行 SQL 模板
-5. `Observe`：记录结构化结果并写入 memory
-6. `Decide`：判断继续迭代或停止
-7. `Report (LLM)`：输出该 label 的 SAR 摘要
+2. `Risk Label Definition Loading`：加载该标签定义与调查 playbook
+3. `Label Binding`：选择本次 `risk_label` 及其可用工具集
+4. `Plan (LLM)`：基于 KYC + 标签定义 + 历史观察选择下一工具并给出参数/where 条件
+5. `Act (Tool)`：调用 DuckDB 工具执行 SQL 模板
+6. `Observe`：记录结构化结果并写入 memory
+7. `Decide`：判断继续迭代或停止
+8. `Summary (LLM)`：汇总全部消息和观察结果，输出该 label 的可读调查报告
 
 ### 8.2 设计原则
 - 单次只调查一个 risk label
@@ -163,12 +176,12 @@
 - 工具执行由 `ToolNode` 承担，非工具节点只负责规划与状态更新
 
 ### 8.4 LangGraph 节点设计（实现约定）
-- `init_context_node`：初始化输入上下文与允许工具集合
+- `init_context_node`：加载 KYC、标签定义、允许工具集合
 - `agent_node`：LLM 生成 `tool_call/finalize` 动作
 - `tools_node (ToolNode)`：执行注册工具
 - `observe_node`：提取工具结果摘要写入 observation
 - `decide_node`：判断继续迭代或停止
-- `report_node`：生成单标签 SAR 摘要
+- `summary_node`：读取 `state.messages + tool_observations` 生成可读报告（含真实 txn_id）
 
 ### 8.3 ASCII 流程图
 ```text

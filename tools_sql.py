@@ -61,23 +61,39 @@ def _run_query(sql: str) -> dict[str, Any]:
         cols = [d[0] for d in cur.description]
         idx = cols.index("txn_id") if "txn_id" in cols else None
         sample = [str(r[idx]) for r in rows[:5]] if idx is not None else []
+        preview: list[dict[str, Any]] = []
+        for r in rows[:3]:
+            item: dict[str, Any] = {}
+            for i, c in enumerate(cols):
+                if c in {"txn_id", "txn_dt", "amount", "counter_party", "txn_type", "direction", "customer_id"}:
+                    item[c] = r[i]
+            if item:
+                preview.append(item)
+
         return {
             "row_count": len(rows),
             "sample_txn_ids": sample,
             "columns": cols,
             "rows": rows[:20],
+            "evidence_preview": preview,
         }
     finally:
         conn.close()
 
 
 def _result(tool_name: str, args: dict[str, Any], payload: dict[str, Any], error: str | None = None) -> dict[str, Any]:
+    summary = f"{tool_name} returned {payload.get('row_count', 0)} rows"
+    if tool_name == "tool_round_amount_txn" and payload.get("row_count", 0) > 0:
+        summary = (
+            f"round-amount hit: integer amount and amount >= {args.get('min_amount', 1000)}"
+        )
     out = {
         "tool_name": tool_name,
         "args": args,
         "row_count": payload.get("row_count", 0),
         "sample_txn_ids": payload.get("sample_txn_ids", []),
-        "summary": f"{tool_name} returned {payload.get('row_count', 0)} rows",
+        "summary": summary,
+        "evidence_preview": payload.get("evidence_preview", []),
     }
     if error:
         out["error"] = error

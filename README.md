@@ -4,11 +4,12 @@ AML Investigation Agent POC，基于 **LangGraph ToolNode + DuckDB + Claude(可�
 
 ## 功能概览
 - 单次只调查一个 `risk_label`
-- ReAct 风格循环：`init_context -> agent -> tools -> observe -> decide -> report`
+- ReAct 风格循环：`init_context -> agent -> tools -> observe -> decide -> summary`
 - 工具执行采用 LangGraph `ToolNode`
 - 支持两类工具：
   - 模板 SQL 工具（Jinja2 + DuckDB）
   - 受控 free-SQL 工具（仅 where_clause，带安全校验）
+- 每个 `risk_label` 具备详细定义和调查 playbook（不是简单描述）
 - 支持 `.env` 配置 Claude API，缺失时自动回退 mock planner
 
 ## 环境要求
@@ -41,12 +42,16 @@ uv run python scripts/prepare_poc_dataset.py --customers 10
 - `data/poc_transactions.csv`
 - `data/poc_kyc.csv`
 
+风险标签定义：
+- `risk_labels.py`（包含定义、信号、调查步骤、停止条件、证据要求）
+
 ## 运行
 基础运行（mock planner）：
 ```bash
 uv run python main.py \
   --customer-id 100428660 \
   --risk-label round_amount \
+  --kyc data/poc_kyc.csv \
   --max-iterations 3
 ```
 
@@ -55,6 +60,7 @@ uv run python main.py \
 uv run python main.py \
   --customer-id 100428660 \
   --risk-label round_amount \
+  --kyc data/poc_kyc.csv \
   --use-llm \
   --env-file .env
 ```
@@ -64,6 +70,7 @@ uv run python main.py \
 uv run python main.py \
   --customer-id 100428660 \
   --risk-label round_amount \
+  --kyc data/poc_kyc.csv \
   --allow-free-sql
 ```
 
@@ -76,6 +83,7 @@ uv run pytest -q
 - `main.py`：CLI 入口
 - `graph.py`：LangGraph 状态图与循环
 - `state.py`：最小化 state 定义
+- `risk_labels.py`：风险标签详细定义与调查 playbook
 - `tools_sql.py`：所有 ToolNode 工具实现与 SQL 安全校验
 - `tool_registry.yaml`：`risk_label -> allowed_tools` 与工具元数据
 - `tool_registry.py`：registry 加载与参数校验
@@ -87,4 +95,6 @@ uv run pytest -q
 
 ## 说明
 - `tool_sql_query_freeform` 只允许单表只读条件表达式，不允许 JOIN/UNION/子查询/DDL/DML。
+- Planner 先读取 `customer_profile(KYC)` 和 `risk_label_definition`，再决定下一步工具。
+- 最终报告由 `summary` 节点统一汇总全部消息与工具观察后生成，并引用真实 `txn_id`。
 - 当前为 POC，重点是可解释、可追溯、可迭代。
