@@ -43,7 +43,7 @@
 
 ### Phase 4：LangGraph 状态图骨架（1 天）
 - 目标：把流程迁移到图编排。
-- 功能：定义 `state.py` 与 `graph.py`，接通基础节点：`load_profile -> bind_toolset -> plan -> act -> observe -> report`。
+- 功能：定义最小执行态 `state.py` 与 `graph.py`，接通基础节点：`init_context -> agent -> ToolNode -> observe -> decide -> report`。
 - 交付物：LangGraph 可运行骨架。
 - DoD：
   - 图可执行并返回最终状态。
@@ -67,7 +67,7 @@
 
 ### Phase 7：WHERE 条件受控模式（1 天）
 - 目标：支持 LLM 输出 where 条件但保持安全。
-- 功能：模板增加 `where_clause` 槽位；白名单字段、关键字拦截、参数化执行。
+- 功能：新增 `tool_sql_query_freeform`；白名单字段、关键字拦截、仅单表只读、禁止 JOIN/子查询/UNION。
 - 交付物：where 校验与执行模块。
 - DoD：
   - 合法 where 可执行。

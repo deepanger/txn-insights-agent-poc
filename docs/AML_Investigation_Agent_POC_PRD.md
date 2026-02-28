@@ -4,7 +4,7 @@
 - 产品名称：AML Investigation Agent POC
 - 版本：v1.4
 - 文档目的：定义一个“低代码量、高可行性”的反洗钱调查概念验证方案
-- 核心原则：`单次单 risk label + LangGraph 编排 ReAct + DuckDB 确定性计算 + LLM 生成 SAR`
+- 核心原则：`单次单 risk label + LangGraph ToolNode 调用工具 + DuckDB 确定性计算 + LLM 生成 SAR`
 
 ## 2. 背景与问题
 传统“将全量交易数据直接喂给 LLM”的方案存在明显缺陷：
@@ -31,7 +31,7 @@
 - 工具注册表（Tool Registry）：工具名、参数 schema、底层 SQL 模板映射
 - 风险标签配置（Label Config）：每个 `risk_label` 人为绑定一组工具（约 10 个）
 - 使用 `uv` 进行 Python 依赖与运行管理（`pyproject.toml` + `uv.lock`）
-- 使用 `LangGraph` 实现 ReAct 状态图（Plan/Validate/Act/Observe/Decide/Report）
+- 使用 `LangGraph` 实现 ReAct 状态图（Agent/ToolNode/Observe/Decide/Report）
 - 使用 `python-dotenv` 加载 Claude 配置（`ANTHROPIC_API_KEY`、可选 `ANTHROPIC_BASE_URL`）
 - LLM ReAct 决策：基于增强 KYC 与上轮观察结果，选择工具并生成查询参数
 - 可选 WHERE 条件模式：LLM 提供受限 where 条件，由模板拼接执行
@@ -109,6 +109,7 @@
   - 仅允许白名单字段与比较操作符
   - 禁止子查询、UNION、注释、DDL/DML 关键字
   - 必须参数化执行，禁止拼接原始值
+  - 仅允许单表只读查询（`transactions`），禁止 JOIN/子查询/UNION
 
 ### FR-7 Tool Execution Layer（工具执行层）
 - 工具底层由 `DuckDB + Jinja2 SQL 模板`组成。
@@ -159,14 +160,13 @@
 - 结构化计算与聚合由数据库完成
 - 每轮调用可审计（工具名、参数、结果摘要、停止原因）
 - 流程编排由 LangGraph 负责，状态通过 Typed State 显式传递
+- 工具执行由 `ToolNode` 承担，非工具节点只负责规划与状态更新
 
 ### 8.4 LangGraph 节点设计（实现约定）
-- `load_profile_node`：加载增强 KYC 与初始上下文
-- `bind_toolset_node`：按 `risk_label` 绑定工具白名单
-- `plan_node`：LLM 生成下一步工具调用计划
-- `validate_node`：schema + where 安全校验
-- `act_node`：执行 DuckDB SQL 工具
-- `observe_node`：写入 observation memory
+- `init_context_node`：初始化输入上下文与允许工具集合
+- `agent_node`：LLM 生成 `tool_call/finalize` 动作
+- `tools_node (ToolNode)`：执行注册工具
+- `observe_node`：提取工具结果摘要写入 observation
 - `decide_node`：判断继续迭代或停止
 - `report_node`：生成单标签 SAR 摘要
 
