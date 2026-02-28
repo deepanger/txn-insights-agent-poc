@@ -76,6 +76,11 @@ uv run python main.py \
   --env-file .env
 ```
 
+查看详细执行进度日志：
+```bash
+uv run python main.py --customer-id 100428A08 --risk-label structuring --use-llm --log-level DEBUG
+```
+
 允许 free-SQL 工具：
 ```bash
 uv run python main.py \

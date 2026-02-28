@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import logging
 from pathlib import Path
 
 from graph import run_investigation
@@ -22,11 +23,21 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--env-file", default=".env", help="dotenv file path")
     parser.add_argument("--max-iterations", type=int, default=3, help="Maximum tool iterations")
     parser.add_argument("--allow-free-sql", action="store_true", help="Allow freeform SQL where-clause tool")
+    parser.add_argument(
+        "--log-level",
+        default="INFO",
+        choices=["DEBUG", "INFO", "WARNING", "ERROR"],
+        help="Logging verbosity",
+    )
     return parser.parse_args()
 
 
 def main() -> None:
     args = parse_args()
+    logging.basicConfig(
+        level=getattr(logging, args.log_level, logging.INFO),
+        format="%(asctime)s %(levelname)s %(name)s - %(message)s",
+    )
 
     state: InvestigationState = {
         "customer_id": args.customer_id,

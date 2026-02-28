@@ -3,6 +3,7 @@ from __future__ import annotations
 import csv
 import ast
 import json
+import logging
 from pathlib import Path
 from typing import Any
 
@@ -29,6 +30,8 @@ from tool_registry import (
     validate_tool_args,
 )
 from tools_sql import TOOL_MAP
+
+logger = logging.getLogger(__name__)
 
 
 def _iso_or_none(value: Any) -> str | None:
@@ -288,6 +291,11 @@ LIMIT 5;
 
 
 def _init_context_node(state: InvestigationState) -> InvestigationState:
+    logger.info(
+        "init_context start customer_id=%s risk_label=%s",
+        state.get("customer_id"),
+        state.get("risk_label"),
+    )
     tx_path = Path(state["transactions_path"])
     if not tx_path.exists():
         raise ValueError(f"transactions file not found: {tx_path}")
@@ -299,6 +307,11 @@ def _init_context_node(state: InvestigationState) -> InvestigationState:
     guidance = _risk_label_guidance(state["risk_label"])
     label_def = get_risk_label_spec(state["risk_label"])
     strategy_hints = _tool_strategy_hints(registry, allowed_tools)
+    logger.info(
+        "init_context ready allowed_tools=%d txn_count=%s",
+        len(allowed_tools),
+        txn_profile.get("txn_count"),
+    )
 
     return {
         "allowed_tools": allowed_tools,
@@ -334,6 +347,11 @@ def _agent_node(state: InvestigationState) -> InvestigationState:
         return {}
 
     use_llm = bool(state.get("use_llm", False))
+    logger.info(
+        "agent iteration=%s use_llm=%s",
+        state.get("iteration", 0),
+        use_llm,
+    )
     try:
         if use_llm:
             action = plan_next_action_with_llm(
@@ -363,6 +381,7 @@ def _agent_node(state: InvestigationState) -> InvestigationState:
             )
             planner_source = "mock"
     except (LLMConfigError, ValueError, Exception) as e:
+        logger.exception("agent planner failed use_llm=%s error=%s", use_llm, e)
         if use_llm:
             return {
                 "done": True,
@@ -382,8 +401,16 @@ def _agent_node(state: InvestigationState) -> InvestigationState:
         )
         planner_source = "mock_fallback"
 
+    logger.info(
+        "agent planner_source=%s action=%s tool=%s",
+        planner_source,
+        action.get("action"),
+        action.get("tool_name"),
+    )
+
     if action.get("action") == "finalize":
         if bool(action.get("satisfied", False)):
+            logger.info("agent finalize accepted reason=%s", action.get("reason", "satisfied=true"))
             return {
                 "done": True,
                 "stop_reason": action.get("reason", "satisfied=true"),
@@ -397,12 +424,14 @@ def _agent_node(state: InvestigationState) -> InvestigationState:
             if not allowed:
                 action = _fallback_exploration_action(state)
                 planner_source = f"{planner_source}_finalize_overridden"
+                logger.info("agent finalize overridden reason=%s", why)
                 feedback = (
                     f"Finalize rejected by controller: {why}. "
                     "Run another tool call with changed scope/parameters."
                 )
             else:
                 final = fallback_finalize(action.get("reason", "planner finalized"))
+                logger.info("agent finalize accepted by controller reason=%s", final["reason"])
                 return {
                     "done": True,
                     "stop_reason": final["reason"],
@@ -417,6 +446,7 @@ def _agent_node(state: InvestigationState) -> InvestigationState:
     tool_name = action.get("tool_name")
     arguments = action.get("arguments", {})
     if tool_name not in state.get("allowed_tools", []):
+        logger.warning("agent tool not allowed tool=%s", tool_name)
         return {
             "done": True,
             "stop_reason": f"tool not allowed: {tool_name}",
@@ -440,6 +470,7 @@ def _agent_node(state: InvestigationState) -> InvestigationState:
                 merged_args["counter_party"] = top_cps[0].get("counter_party", "")
 
         if cfg.get("kind") == "free_sql" and not bool(state.get("allow_free_sql", False)):
+            logger.warning("agent free_sql disabled tool=%s", tool_name)
             return {
                 "done": True,
                 "stop_reason": "free_sql disabled",
@@ -451,6 +482,7 @@ def _agent_node(state: InvestigationState) -> InvestigationState:
 
         ok, reason = validate_tool_args(cfg, merged_args)
         if not ok:
+            logger.warning("agent bad tool args tool=%s reason=%s", tool_name, reason)
             return {
                 "done": True,
                 "stop_reason": f"bad tool args: {reason}",
@@ -460,6 +492,7 @@ def _agent_node(state: InvestigationState) -> InvestigationState:
                 "messages": [AIMessage(content=json.dumps(fallback_finalize(reason)))],
             }
     except ToolRegistryError as e:
+        logger.exception("agent tool registry error=%s", e)
         return {
             "done": True,
             "stop_reason": str(e),
@@ -480,6 +513,12 @@ def _agent_node(state: InvestigationState) -> InvestigationState:
             }
         ],
     )
+    logger.info(
+        "agent dispatch tool=%s iteration=%s",
+        tool_name,
+        state.get("iteration", 0) + 1,
+    )
+    logger.debug("agent tool args tool=%s args=%s", tool_name, merged_args)
     return {
         "messages": [ai_msg],
         "planner_source": planner_source,
@@ -539,6 +578,13 @@ def _observe_node(state: InvestigationState) -> InvestigationState:
     for item in merged:
         all_ids.extend(item.get("sample_txn_ids", []))
     dedup_ids = list(dict.fromkeys(all_ids))
+    logger.info(
+        "observe iteration=%s tool=%s row_count=%s sample_txn_ids=%s",
+        obs["iteration"],
+        obs["tool_name"],
+        obs["row_count"],
+        obs["sample_txn_ids"][:5],
+    )
 
     return {
         "tool_observations": merged,
@@ -554,6 +600,7 @@ def _decide_node(state: InvestigationState) -> InvestigationState:
     max_it = int(state.get("max_iterations", 3))
     cur = int(state.get("iteration", 0))
     if cur >= max_it:
+        logger.info("decide stop max_iterations=%s", max_it)
         return {"done": True, "stop_reason": f"max_iterations={max_it}"}
 
     observations = state.get("tool_observations", [])
@@ -597,8 +644,21 @@ def _decide_node(state: InvestigationState) -> InvestigationState:
         and zero_streak >= 2
         and coverage >= min_cov
     ):
+        logger.info(
+            "decide stop no useful results cur=%s zero_streak=%s coverage=%s",
+            cur,
+            zero_streak,
+            coverage,
+        )
         return {"done": True, "stop_reason": "no useful results after cross-validation", "planning_feedback": feedback}
 
+    logger.info(
+        "decide continue cur=%s coverage=%s zero_streak=%s feedback=%s",
+        cur,
+        coverage,
+        zero_streak,
+        feedback,
+    )
     return {"planning_feedback": feedback}
 
 
@@ -665,6 +725,12 @@ def _summary_node(state: InvestigationState) -> InvestigationState:
 
     total = sum(int(o.get("row_count", 0)) for o in observations)
     final_summary = "no anomaly" if total == 0 else f"found suspicious activity across {len(observations)} tool calls"
+    logger.info(
+        "summary generated observations=%s total_rows=%s final_summary=%s",
+        len(observations),
+        total,
+        final_summary,
+    )
     return {"final_report": report, "final_summary": final_summary}
 
 
@@ -692,5 +758,20 @@ def build_graph():
 
 
 def run_investigation(initial_state: InvestigationState) -> InvestigationState:
+    logger.info(
+        "investigation start customer_id=%s risk_label=%s max_iterations=%s use_llm=%s",
+        initial_state.get("customer_id"),
+        initial_state.get("risk_label"),
+        initial_state.get("max_iterations", 3),
+        initial_state.get("use_llm", False),
+    )
     app = build_graph()
-    return app.invoke(initial_state)
+    out = app.invoke(initial_state)
+    logger.info(
+        "investigation end customer_id=%s risk_label=%s iterations=%s stop_reason=%s",
+        out.get("customer_id"),
+        out.get("risk_label"),
+        out.get("iteration", 0),
+        out.get("stop_reason", ""),
+    )
+    return out
