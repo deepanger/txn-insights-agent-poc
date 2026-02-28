@@ -26,6 +26,8 @@ Constraints:
 - tool_name must be one of: {allowed_tools}
 - Keep arguments safe and simple
 - Use the risk label playbook as guidance, but choose tools based on current evidence.
+- Output format instructions (MUST follow exactly):
+{format_instructions}
 
 Context:
 - risk_label: {risk_label}

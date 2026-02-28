@@ -2,10 +2,12 @@ from __future__ import annotations
 
 import json
 import os
-from typing import Any
+from typing import Any, Literal
 
 from anthropic import Anthropic
 from dotenv import load_dotenv
+from langchain_core.output_parsers import JsonOutputParser
+from pydantic import BaseModel, Field
 from prompts import PLANNER_PROMPT, SUMMARY_PROMPT
 
 DEFAULT_MODEL = "claude-3-5-sonnet-20241022"
@@ -13,6 +15,17 @@ DEFAULT_MODEL = "claude-3-5-sonnet-20241022"
 
 class LLMConfigError(Exception):
     pass
+
+
+class PlannerActionSchema(BaseModel):
+    action: Literal["tool_call", "finalize"] = Field(...)
+    tool_name: str | None = Field(default=None)
+    arguments: dict[str, Any] = Field(default_factory=dict)
+    satisfied: bool | None = Field(default=None)
+    reason: str | None = Field(default=None)
+
+
+PLANNER_PARSER = JsonOutputParser(pydantic_object=PlannerActionSchema)
 
 
 def load_env(env_file: str = ".env") -> None:
@@ -79,6 +92,7 @@ def plan_next_action_with_claude(
         allowed_tools=allowed_tools,
         iteration=iteration,
         prior_observations=tool_observations[-3:],
+        format_instructions=PLANNER_PARSER.get_format_instructions(),
     )
     system_prompt = rendered[0].content
     user_prompt = rendered[1].content
@@ -96,7 +110,11 @@ def plan_next_action_with_claude(
         if getattr(block, "type", "") == "text":
             text_chunks.append(block.text)
     raw_text = "\n".join(text_chunks)
-    action = _extract_json(raw_text)
+    try:
+        action = PLANNER_PARSER.parse(raw_text)
+    except Exception:
+        # Compatibility fallback for partially formatted outputs.
+        action = _extract_json(raw_text)
 
     if action.get("action") not in {"tool_call", "finalize"}:
         raise ValueError("invalid planner response: unknown action")
