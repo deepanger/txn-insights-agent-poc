@@ -1,0 +1,19 @@
+[project]
+name = "txn-insights-agent-poc"
+version = "0.1.0"
+description = "AML Investigation Agent POC based on LangGraph + DuckDB"
+readme = "docs/AML_Investigation_Agent_POC_PRD.md"
+requires-python = ">=3.11"
+dependencies = [
+  "duckdb>=1.3.2",
+  "jinja2>=3.1.6",
+  "langgraph>=0.6.6",
+  "pydantic>=2.11.7",
+  "pyyaml>=6.0.2",
+]
+
+[dependency-groups]
+dev = [
+  "pytest>=8.4.2",
+  "ruff>=0.12.0",
+]
