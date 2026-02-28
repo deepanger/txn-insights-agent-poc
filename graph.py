@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 from typing import Any
 
+import duckdb
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 from langgraph.graph import END, START, StateGraph
 from langgraph.prebuilt import ToolNode
@@ -47,6 +48,101 @@ def _risk_label_guidance(risk_label: str) -> str:
     return str(spec.get("investigation_objective", "Focus on tools aligned with the provided risk label."))
 
 
+def _build_txn_profile(transactions_path: str, customer_id: str) -> dict[str, Any]:
+    sql_stats = f"""
+WITH base AS (
+  SELECT *
+  FROM read_csv(
+    '{transactions_path}',
+    header=true,
+    delim=',',
+    strict_mode=false,
+    ignore_errors=true,
+    null_padding=true
+  ) t
+  WHERE t.customer_id = '{customer_id}'
+),
+typed AS (
+  SELECT
+    TRY_STRPTIME(txn_dt, '%Y/%m/%d %H:%M') AS txn_ts,
+    TRY_CAST(amount AS DOUBLE) AS amount_num,
+    counter_party,
+    direction,
+    txn_type
+  FROM base
+)
+SELECT
+  COUNT(*) AS txn_count,
+  MIN(txn_ts) AS txn_time_start,
+  MAX(txn_ts) AS txn_time_end,
+  MIN(amount_num) AS amount_min,
+  MAX(amount_num) AS amount_max,
+  AVG(amount_num) AS amount_avg,
+  MEDIAN(amount_num) AS amount_median,
+  STDDEV_POP(amount_num) AS amount_stddev,
+  SUM(CASE WHEN direction='in' THEN 1 ELSE 0 END) AS in_count,
+  SUM(CASE WHEN direction='out' THEN 1 ELSE 0 END) AS out_count,
+  SUM(CASE WHEN direction='in' THEN amount_num ELSE 0 END) AS in_volume,
+  SUM(CASE WHEN direction='out' THEN amount_num ELSE 0 END) AS out_volume,
+  COUNT(DISTINCT counter_party) AS unique_counterparties,
+  AVG(CASE WHEN amount_num = FLOOR(amount_num) THEN 1.0 ELSE 0.0 END) AS round_amount_ratio
+FROM typed;
+"""
+
+    sql_top_cp = f"""
+SELECT counter_party, COUNT(*) AS txn_count, SUM(TRY_CAST(amount AS DOUBLE)) AS total_amount
+FROM read_csv(
+  '{transactions_path}',
+  header=true,
+  delim=',',
+  strict_mode=false,
+  ignore_errors=true,
+  null_padding=true
+) t
+WHERE t.customer_id = '{customer_id}'
+GROUP BY counter_party
+ORDER BY txn_count DESC, total_amount DESC
+LIMIT 5;
+"""
+
+    sql_top_type = f"""
+SELECT txn_type, COUNT(*) AS txn_count, SUM(TRY_CAST(amount AS DOUBLE)) AS total_amount
+FROM read_csv(
+  '{transactions_path}',
+  header=true,
+  delim=',',
+  strict_mode=false,
+  ignore_errors=true,
+  null_padding=true
+) t
+WHERE t.customer_id = '{customer_id}'
+GROUP BY txn_type
+ORDER BY txn_count DESC, total_amount DESC
+LIMIT 5;
+"""
+
+    conn = duckdb.connect()
+    try:
+        stats_row = conn.execute(sql_stats).fetchone()
+        stats_cols = [d[0] for d in conn.description]
+        stats = dict(zip(stats_cols, stats_row, strict=False))
+
+        cp_rows = conn.execute(sql_top_cp).fetchall()
+        cp_cols = [d[0] for d in conn.description]
+        top_counterparties = [dict(zip(cp_cols, r, strict=False)) for r in cp_rows]
+
+        type_rows = conn.execute(sql_top_type).fetchall()
+        type_cols = [d[0] for d in conn.description]
+        top_txn_types = [dict(zip(type_cols, r, strict=False)) for r in type_rows]
+    finally:
+        conn.close()
+
+    profile = dict(stats)
+    profile["top_counterparties"] = top_counterparties
+    profile["top_txn_types"] = top_txn_types
+    return profile
+
+
 def _init_context_node(state: InvestigationState) -> InvestigationState:
     tx_path = Path(state["transactions_path"])
     if not tx_path.exists():
@@ -55,12 +151,14 @@ def _init_context_node(state: InvestigationState) -> InvestigationState:
     registry = load_registry(state["registry_path"])
     allowed_tools = get_allowed_tools(registry, state["risk_label"])
     customer_profile = _load_customer_profile(state.get("kyc_path", "data/poc_kyc.csv"), state["customer_id"])
+    txn_profile = _build_txn_profile(state["transactions_path"], state["customer_id"])
     guidance = _risk_label_guidance(state["risk_label"])
     label_def = get_risk_label_spec(state["risk_label"])
 
     return {
         "allowed_tools": allowed_tools,
         "customer_profile": customer_profile,
+        "txn_profile": txn_profile,
         "risk_label_guidance": guidance,
         "risk_label_definition": label_def,
         "messages": [
@@ -69,6 +167,7 @@ def _init_context_node(state: InvestigationState) -> InvestigationState:
                 content=(
                     f"Investigate customer={state['customer_id']} risk_label={state['risk_label']}.\n"
                     f"customer_profile={customer_profile}\n"
+                    f"txn_profile={txn_profile}\n"
                     f"risk_label_guidance={guidance}\n"
                     f"risk_label_definition={label_def}"
                 )
@@ -93,6 +192,7 @@ def _agent_node(state: InvestigationState) -> InvestigationState:
                 risk_label=state["risk_label"],
                 customer_id=state["customer_id"],
                 customer_profile=state.get("customer_profile", {}),
+                txn_profile=state.get("txn_profile", {}),
                 risk_label_guidance=state.get("risk_label_guidance", ""),
                 risk_label_definition=state.get("risk_label_definition", {}),
                 allowed_tools=state.get("allowed_tools", []),

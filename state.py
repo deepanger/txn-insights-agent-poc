@@ -25,6 +25,7 @@ class InvestigationState(TypedDict, total=False):
     done: bool
     allowed_tools: list[str]
     customer_profile: dict[str, Any]
+    txn_profile: dict[str, Any]
     risk_label_guidance: str
     risk_label_definition: dict[str, Any]
     stop_reason: str

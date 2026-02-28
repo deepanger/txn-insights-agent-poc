@@ -17,9 +17,5 @@ __pycache__/
 /data/HI-Large_Patterns.txt
 /data/HI-Large_accounts.csv
 
-# Generated data artifacts
-/data/poc_transactions.csv
-/data/poc_kyc.csv
-
 # Build artifacts
 *.log

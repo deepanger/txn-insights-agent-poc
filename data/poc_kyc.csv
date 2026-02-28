@@ -1,0 +1,11 @@
+customer_id,job,age,risk_rating,entity_type,entity_name,bank_id,total_txn_count,laundering_txn_count,laundering_ratio
+100428A08,Partner,50,medium,Partnership,Partnership #59098,70,1281,2,0.0016
+8408E1140,Business Owner,38,low,Corporation,Corporation #88458,13717,30,0,0.0000
+813D9C600,Partner,30,low,Partnership,Partnership #104048,50991,64,0,0.0000
+100428978,Business Owner,58,high,Corporation,Corporation #132542,70,1895,4,0.0021
+834793920,Business Owner,43,low,Corporation,Corporation #2740,34863,49,0,0.0000
+81FED6380,Partner,37,low,Partnership,Partnership #88590,42614,57,0,0.0000
+821B547F0,Partner,37,low,Partnership,Partnership #68115,22690,39,0,0.0000
+1004287C8,Trader,51,high,Sole Proprietorship,Sole Proprietorship #110711,70,2222,6,0.0027
+8453157E0,Business Owner,38,low,Corporation,Corporation #138462,2185221,81,0,0.0000
+8056E71A0,Teacher,47,low,Sole Proprietorship,Sole Proprietorship #11532,24878,33,0,0.0000

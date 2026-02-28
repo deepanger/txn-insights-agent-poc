@@ -23,35 +23,17 @@ class AccountStats:
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Extract ~10 customers and build enhanced KYC")
+    parser = argparse.ArgumentParser(description="Extract random customers and build enhanced KYC")
     parser.add_argument("--trans", default="data/HI-Large_Trans.csv", help="path to transaction csv")
-    parser.add_argument("--patterns", default="data/HI-Large_Patterns.txt", help="path to patterns txt")
     parser.add_argument("--accounts", default="data/HI-Large_accounts.csv", help="path to accounts csv")
     parser.add_argument("--output-trans", default="data/poc_transactions.csv", help="output transactions csv")
     parser.add_argument("--output-kyc", default="data/poc_kyc.csv", help="output kyc csv")
     parser.add_argument("--customers", type=int, default=10, help="target customer count")
-    parser.add_argument("--risk-ratio", type=float, default=0.4, help="share of risk customers")
     parser.add_argument("--min-txns", type=int, default=30, help="min txns to be eligible")
-    parser.add_argument("--max-rows-per-customer", type=int, default=300, help="max exported rows per customer")
     parser.add_argument("--max-scan-rows", type=int, default=0, help="0 means scan full file")
     parser.add_argument("--max-export-scan-rows", type=int, default=0, help="0 means scan full file when exporting")
     parser.add_argument("--seed", type=int, default=42, help="random seed")
     return parser.parse_args()
-
-
-def load_suspicious_accounts(patterns_path: Path) -> set[str]:
-    suspicious = set()
-    with patterns_path.open("r", encoding="utf-8") as f:
-        for raw in f:
-            line = raw.strip()
-            if not line or line.startswith("BEGIN") or line.startswith("END"):
-                continue
-            cols = [c.strip() for c in line.split(",")]
-            if len(cols) < 5:
-                continue
-            suspicious.add(cols[2])
-            suspicious.add(cols[4])
-    return suspicious
 
 
 def scan_account_stats(trans_path: Path, max_scan_rows: int) -> dict[str, AccountStats]:
@@ -75,9 +57,7 @@ def scan_account_stats(trans_path: Path, max_scan_rows: int) -> dict[str, Accoun
     return stats
 
 
-def choose_customers(
-    stats: dict[str, AccountStats], suspicious_accounts: set[str], n_customers: int, risk_ratio: float, min_txns: int, seed: int
-) -> list[str]:
+def choose_customers(stats: dict[str, AccountStats], n_customers: int, min_txns: int, seed: int) -> list[str]:
     rng = random.Random(seed)
     eligible = [acct for acct, s in stats.items() if s.total >= min_txns]
     if len(eligible) < n_customers:
@@ -86,34 +66,8 @@ def choose_customers(
         eligible = [acct for acct, s in stats.items() if s.total >= relaxed_threshold]
     if len(eligible) < n_customers:
         eligible = list(stats.keys())
-
-    risk_candidates = [acct for acct in eligible if acct in suspicious_accounts or stats[acct].laundering > 0]
-    risk_candidates.sort(
-        key=lambda a: (
-            stats[a].laundering,
-            (stats[a].laundering / stats[a].total) if stats[a].total else 0.0,
-            stats[a].total,
-        ),
-        reverse=True,
-    )
-
-    risk_target = max(1, int(round(n_customers * risk_ratio)))
-    chosen_risk = risk_candidates[:risk_target]
-
-    normal_candidates = [acct for acct in eligible if acct not in set(chosen_risk)]
-    normal_candidates = [acct for acct in normal_candidates if stats[acct].laundering == 0]
-    rng.shuffle(normal_candidates)
-
-    remaining = max(0, n_customers - len(chosen_risk))
-    chosen_normal = normal_candidates[:remaining]
-
-    selected = chosen_risk + chosen_normal
-    if len(selected) < n_customers:
-        backup = [acct for acct in eligible if acct not in set(selected)]
-        rng.shuffle(backup)
-        selected.extend(backup[: n_customers - len(selected)])
-
-    return selected[:n_customers]
+    rng.shuffle(eligible)
+    return eligible[:n_customers]
 
 
 def load_account_meta(accounts_path: Path, selected: set[str]) -> dict[str, dict[str, str]]:
@@ -152,11 +106,7 @@ def assign_profile(entity_name: str, risk_rating: str, rng: random.Random) -> tu
     return rng.choice(["Teacher", "Engineer", "Freelancer", "Student"]), rng.randint(20, 52), entity_type
 
 
-def export_transactions(
-    trans_path: Path, selected: set[str], output_path: Path, max_rows_per_customer: int, max_export_scan_rows: int
-) -> None:
-    written_per_customer: dict[str, int] = defaultdict(int)
-
+def export_transactions(trans_path: Path, selected: set[str], output_path: Path, max_export_scan_rows: int) -> None:
     fieldnames = [
         "txn_id",
         "customer_id",
@@ -189,7 +139,7 @@ def export_transactions(
             amt_paid, curr_paid = row[7].strip(), row[8].strip()
             pay_format, is_laundering = row[9].strip(), row[10].strip()
 
-            if from_acct in selected and written_per_customer[from_acct] < max_rows_per_customer:
+            if from_acct in selected:
                 writer.writerow(
                     {
                         "txn_id": f"T{idx}_OUT",
@@ -206,9 +156,8 @@ def export_transactions(
                         "to_bank": to_bank,
                     }
                 )
-                written_per_customer[from_acct] += 1
 
-            if to_acct in selected and written_per_customer[to_acct] < max_rows_per_customer:
+            if to_acct in selected:
                 writer.writerow(
                     {
                         "txn_id": f"T{idx}_IN",
@@ -225,11 +174,6 @@ def export_transactions(
                         "to_bank": to_bank,
                     }
                 )
-                written_per_customer[to_acct] += 1
-
-            # Stop early when all selected customers reached target rows.
-            if selected and all(written_per_customer[c] >= max_rows_per_customer for c in selected):
-                break
 
 
 def export_kyc(
@@ -283,19 +227,15 @@ def main() -> None:
     args = parse_args()
 
     trans_path = Path(args.trans)
-    patterns_path = Path(args.patterns)
     accounts_path = Path(args.accounts)
     out_trans_path = Path(args.output_trans)
     out_kyc_path = Path(args.output_kyc)
 
-    suspicious_accounts = load_suspicious_accounts(patterns_path)
     stats = scan_account_stats(trans_path, args.max_scan_rows)
 
     selected = choose_customers(
         stats=stats,
-        suspicious_accounts=suspicious_accounts,
         n_customers=args.customers,
-        risk_ratio=args.risk_ratio,
         min_txns=args.min_txns,
         seed=args.seed,
     )
@@ -305,7 +245,6 @@ def main() -> None:
         trans_path,
         set(selected),
         out_trans_path,
-        args.max_rows_per_customer,
         args.max_export_scan_rows,
     )
     export_kyc(out_kyc_path, selected, stats, account_meta, args.seed)

@@ -30,6 +30,7 @@ Context:
 - risk_label: {risk_label}
 - customer_id: {customer_id}
 - customer_profile: {customer_profile}
+- txn_profile: {txn_profile}
 - risk_label_guidance: {risk_label_guidance}
 - risk_label_definition: {risk_label_definition}
 - iteration: {iteration}
