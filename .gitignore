@@ -19,3 +19,7 @@ __pycache__/
 
 # Build artifacts
 *.log
+
+# Evaluation artifacts
+/data/perf/
+.ipynb_checkpoints/

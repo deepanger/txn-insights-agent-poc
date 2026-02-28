@@ -9,6 +9,8 @@ This generator creates customers and transactions intentionally shaped for:
 Outputs:
 - data/poc_transactions.csv
 - data/poc_kyc.csv
+- data/poc_truth.csv
+- data/poc_eval_customers.csv
 """
 
 from __future__ import annotations
@@ -50,6 +52,20 @@ KYC_FIELDS = [
     "laundering_ratio",
 ]
 
+TRUTH_FIELDS = [
+    "customer_id",
+    "profile_type",
+    "true_round_amount",
+    "true_structuring",
+    "in_eval_cohort",
+]
+
+EVAL_CUSTOMERS_FIELDS = [
+    "customer_id",
+    "profile_type",
+    "selected_order",
+]
+
 
 @dataclass
 class CustomerSpec:
@@ -68,6 +84,8 @@ def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Generate synthetic AML POC dataset")
     parser.add_argument("--output-trans", default="data/poc_transactions.csv", help="output transactions csv")
     parser.add_argument("--output-kyc", default="data/poc_kyc.csv", help="output kyc csv")
+    parser.add_argument("--output-truth", default="data/poc_truth.csv", help="output ground-truth csv")
+    parser.add_argument("--output-eval-customers", default="data/poc_eval_customers.csv", help="output fixed eval-customer list")
     parser.add_argument("--customers", type=int, default=12, help="total customers")
     parser.add_argument("--round-customers", type=int, default=4, help="round_amount suspicious customers")
     parser.add_argument("--struct-customers", type=int, default=4, help="structuring suspicious customers")
@@ -376,6 +394,59 @@ def _to_kyc(specs: list[CustomerSpec], rows: list[dict[str, str]]) -> list[dict[
     return kyc_rows
 
 
+def _build_truth_rows(specs: list[CustomerSpec], eval_customer_ids: set[str]) -> list[dict[str, str]]:
+    rows: list[dict[str, str]] = []
+    for s in specs:
+        rows.append(
+            {
+                "customer_id": s.customer_id,
+                "profile_type": s.profile_type,
+                "true_round_amount": "1" if s.profile_type == "round_amount" else "0",
+                "true_structuring": "1" if s.profile_type == "structuring" else "0",
+                "in_eval_cohort": "1" if s.customer_id in eval_customer_ids else "0",
+            }
+        )
+    return rows
+
+
+def _build_eval_customers(specs: list[CustomerSpec], rng: random.Random) -> list[dict[str, str]]:
+    by_type: dict[str, list[CustomerSpec]] = defaultdict(list)
+    for s in specs:
+        by_type[s.profile_type].append(s)
+
+    for k in by_type:
+        rng.shuffle(by_type[k])
+
+    target = {
+        "round_amount": 4,
+        "structuring": 4,
+        "control": 2,
+    }
+    chosen: list[CustomerSpec] = []
+    for ptype in ["round_amount", "structuring", "control"]:
+        need = target.get(ptype, 0)
+        chosen.extend(by_type.get(ptype, [])[:need])
+
+    if len(chosen) < 10:
+        leftovers = [s for s in specs if s.customer_id not in {c.customer_id for c in chosen}]
+        rng.shuffle(leftovers)
+        chosen.extend(leftovers[: 10 - len(chosen)])
+
+    if len(chosen) > 10:
+        chosen = chosen[:10]
+
+    rows: list[dict[str, str]] = []
+    for i, s in enumerate(chosen, start=1):
+        rows.append(
+            {
+                "customer_id": s.customer_id,
+                "profile_type": s.profile_type,
+                "selected_order": str(i),
+            }
+        )
+    return rows
+
+
 def write_csv(path: Path, fieldnames: list[str], rows: list[dict[str, str]]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("w", encoding="utf-8", newline="") as f:
@@ -389,6 +460,8 @@ def main() -> None:
     args = parse_args()
     rng = random.Random(args.seed)
     specs = _build_customer_specs(args, rng)
+    eval_rows = _build_eval_customers(specs, rng)
+    eval_ids = {r["customer_id"] for r in eval_rows}
 
     start_month = datetime(2022, 5, 1, 0, 0)
     txn_rows: list[dict[str, str]] = []
@@ -404,11 +477,16 @@ def main() -> None:
 
     txn_rows.sort(key=lambda x: (x["customer_id"], x["txn_dt"], x["txn_id"]))
     kyc_rows = _to_kyc(specs, txn_rows)
+    truth_rows = _build_truth_rows(specs, eval_ids)
 
     out_trans_path = Path(args.output_trans)
     out_kyc_path = Path(args.output_kyc)
+    out_truth_path = Path(args.output_truth)
+    out_eval_customers_path = Path(args.output_eval_customers)
     write_csv(out_trans_path, TXN_FIELDS, txn_rows)
     write_csv(out_kyc_path, KYC_FIELDS, kyc_rows)
+    write_csv(out_truth_path, TRUTH_FIELDS, truth_rows)
+    write_csv(out_eval_customers_path, EVAL_CUSTOMERS_FIELDS, eval_rows)
 
     print(f"customers={len(specs)}")
     print(f"round_amount_customers={args.round_customers}")
@@ -423,6 +501,8 @@ def main() -> None:
     print("Outputs:")
     print(f"- {out_trans_path}")
     print(f"- {out_kyc_path}")
+    print(f"- {out_truth_path}")
+    print(f"- {out_eval_customers_path}")
 
 
 if __name__ == "__main__":

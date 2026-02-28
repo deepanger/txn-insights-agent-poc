@@ -49,6 +49,8 @@ uv run python scripts/prepare_poc_dataset.py \
 默认运行数据：
 - `data/poc_transactions.csv`
 - `data/poc_kyc.csv`
+- `data/poc_truth.csv`
+- `data/poc_eval_customers.csv`
 
 风险标签定义：
 - `risk_labels.py`（包含定义、信号、调查步骤、停止条件、证据要求）
@@ -88,8 +90,32 @@ uv run python main.py \
 uv run pytest -q
 ```
 
+## Performance 评估闭环
+按固定10客户（分层样本）对 `round_amount` 和 `structuring` 批量评估：
+```bash
+uv run python scripts/eval_performance.py \
+  --transactions data/poc_transactions.csv \
+  --kyc data/poc_kyc.csv \
+  --truth data/poc_truth.csv \
+  --eval-customers data/poc_eval_customers.csv \
+  --risk-labels round_amount,structuring \
+  --use-llm \
+  --allow-free-sql \
+  --output-dir data/perf
+```
+
+输出文件：
+- `data/perf/run_results.csv`
+- `data/perf/metrics_by_label.csv`
+- `data/perf/metrics_overall.json`
+- `data/perf/report.md`
+
+评估 Notebook：
+- `notebooks/performance_eval.ipynb`（一键运行评估并查看指标、混淆矩阵、错误样本）
+
 ## 关键文件
 - `main.py`：CLI 入口
+- `scripts/eval_performance.py`：固定cohort performance评估
 - `graph.py`：LangGraph 状态图与循环
 - `state.py`：最小化 state 定义
 - `risk_labels.py`：风险标签详细定义与调查 playbook
@@ -101,6 +127,7 @@ uv run pytest -q
 - `docs/AML_Investigation_Agent_POC_PRD.md`：PRD
 - `docs/IMPLEMENTATION_PLAN.md`：实施计划
 - `AGENTS.md`：协作约定
+- `notebooks/performance_eval.ipynb`：评估执行与结果可视化
 
 ## 说明
 - `tool_sql_query_freeform` 只允许单表只读条件表达式，不允许 JOIN/UNION/子查询/DDL/DML。

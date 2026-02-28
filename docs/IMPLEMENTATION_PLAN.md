@@ -91,11 +91,13 @@
 
 ### Phase 9：回归样例与文档（0.5 天）
 - 目标：固化质量，避免回归。
-- 功能：补 3 组回归样例（`structuring`、`round_amount`、空结果），完善 README。
+- 功能：补 3 组回归样例（`structuring`、`round_amount`、空结果），并新增固定10客户 performance 评估脚本与 Notebook，完善 README。
 - 交付物：测试样例 + 文档。
 - DoD：
   - 3 组样例均通过。
   - README 覆盖运行命令、输入输出、限制说明。
+  - `scripts/eval_performance.py` 可输出指标与报告。
+  - `notebooks/performance_eval.ipynb` 可一键运行并查看结果。
 
 ## 3. 里程碑与节奏
 - M1：Phase 0-2 完成，`uv` 环境与最小闭环可运行。

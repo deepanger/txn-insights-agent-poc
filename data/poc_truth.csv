@@ -1,0 +1,13 @@
+customer_id,profile_type,true_round_amount,true_structuring,in_eval_cohort
+100428A08,round_amount,1,0,1
+100428660,round_amount,1,0,1
+CUST000001,round_amount,1,0,1
+CUST000002,round_amount,1,0,1
+CUST000003,structuring,0,1,1
+CUST000004,structuring,0,1,1
+CUST000005,structuring,0,1,1
+CUST000006,structuring,0,1,1
+CUST000007,control,0,0,1
+CUST000008,control,0,0,0
+CUST000009,control,0,0,0
+CUST000010,control,0,0,1

@@ -146,6 +146,21 @@
   - 解释可疑原因
   - 若无结果，明确输出“无异常”
 
+### FR-10 Performance Evaluation Loop（评估闭环）
+- 系统应支持固定 cohort（10 客户）批量评估，覆盖 `round_amount` 与 `structuring`。
+- 系统应使用合成真值文件对每次运行输出进行对照，计算客户级二分类指标。
+- 指标至少包含：
+  - `TP/FP/TN/FN`
+  - `precision/recall/f1/accuracy`
+  - `planner_error_rate`、`avg_iterations`
+- 阳性判定规则：
+  - 以工具观测中的真实证据为准：`sample_txn_ids` 去重后数量 > 0 判定为阳性。
+- 评估输出文件：
+  - `run_results.csv`
+  - `metrics_by_label.csv`
+  - `metrics_overall.json`
+  - `report.md`
+
 ## 7. 非功能需求（Non-Functional Requirements）
 - 准确性：数值与筛选结果以 DuckDB 为唯一真值来源
 - 可解释性：每轮决策、工具、参数、结果均可追溯
@@ -304,6 +319,8 @@
 - `.env.example`（Claude API 配置示例）
 - `scripts/prepare_poc_dataset.py`（大数据抽样与增强 KYC 生成脚本）
 - `scripts/prepare_poc_dataset.py`（风险标签驱动的 mock 数据生成脚本）
+- `scripts/eval_performance.py`（固定 cohort 的 performance 评估脚本）
+- `notebooks/performance_eval.ipynb`（评估一键运行与结果查看）
 - `tool_registry.yaml`（标签与工具绑定配置）
 - `templates/*.sql`（工具对应 SQL 模板）
 - `pyproject.toml`（项目依赖配置）
@@ -341,6 +358,8 @@
 - 输出文件：
   - `data/poc_transactions.csv`（下游查询用交易数据）
   - `data/poc_kyc.csv`（增强 KYC）
+  - `data/poc_truth.csv`（标签真值）
+  - `data/poc_eval_customers.csv`（固定10客户评估清单）
 - 核心步骤：
   1. 生成客户画像与标签分组（round/struct/control）。
   2. 按标签规则生成多月交易：
@@ -348,6 +367,7 @@
      - `structuring`：窗口内多笔小于阈值交易，累计金额超阈值。
      - `control`：分布平滑、无明显规则命中。
   3. 计算每个客户的交易总量与 laundering 比例，写入增强 KYC。
+  4. 生成真值文件与固定评估 cohort 清单（默认 4 round + 4 struct + 2 control）。
 - 执行命令（示例）：
 ```bash
 uv run python scripts/prepare_poc_dataset.py \

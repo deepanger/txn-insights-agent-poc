@@ -1,5 +1,12 @@
 # AGENTS.md
+“在编写任何代码之前，请先描述你的方案并等待批准。如果需求不明确，在编写任何代码之前务必提出澄清问题。”
+2.“如果一项任务需要修改超过 3 个文件，请先停下来，将其分解成更小的任务。”
 
+3.“编写代码后，列出可能出现的问题，并建议相应的测试用例来覆盖这些问题。”
+
+4.“当发现bug时，首先要编写一个能够重现该bug的测试，然后不断修复它，直到测试通过为止。”
+4.5 做改动之后如果有必要，更新readme.md
+5.“每次我纠正你之后，就在 AGENTS.md 文件中添加一条新规则，这样就不会再发生这种情况了。”
 ## Purpose
 This file captures the implementation-critical conventions for this repository so future agents can continue work without re-deciding architecture.
 
@@ -72,6 +79,21 @@ Do not re-introduce large intermediate state fields unless required.
 - Default runtime data:
   - `data/poc_transactions.csv`
   - `data/poc_kyc.csv`
+  - `data/poc_truth.csv`
+  - `data/poc_eval_customers.csv`
+
+## Performance Evaluation
+- Batch eval script:
+  - `uv run python scripts/eval_performance.py --use-llm --allow-free-sql --output-dir data/perf`
+- Fixed cohort:
+  - Always evaluate the generated 10-customer list in `data/poc_eval_customers.csv`.
+- Positive prediction rule (locked):
+  - `sample_txn_ids` deduplicated count > 0 means positive for that `(customer_id, risk_label)` run.
+- Eval outputs:
+  - `data/perf/run_results.csv`
+  - `data/perf/metrics_by_label.csv`
+  - `data/perf/metrics_overall.json`
+  - `data/perf/report.md`
 
 ## Delivery Discipline
 - Implement incrementally.

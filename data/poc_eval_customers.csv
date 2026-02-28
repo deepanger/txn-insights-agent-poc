@@ -1,0 +1,11 @@
+customer_id,profile_type,selected_order
+100428A08,round_amount,1
+CUST000002,round_amount,2
+CUST000001,round_amount,3
+100428660,round_amount,4
+CUST000004,structuring,5
+CUST000005,structuring,6
+CUST000006,structuring,7
+CUST000003,structuring,8
+CUST000007,control,9
+CUST000010,control,10
