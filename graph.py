@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import csv
 import json
 from pathlib import Path
 from typing import Any
@@ -27,6 +28,33 @@ from tool_registry import (
 from tools_sql import TOOL_MAP
 
 
+def _load_customer_profile(kyc_path: str, customer_id: str) -> dict[str, Any]:
+    p = Path(kyc_path)
+    if not p.exists():
+        return {"customer_id": customer_id, "profile_status": "missing_kyc_file"}
+
+    with p.open("r", encoding="utf-8", newline="") as f:
+        reader = csv.DictReader(f)
+        for row in reader:
+            if str(row.get("customer_id", "")).strip() == customer_id:
+                return dict(row)
+    return {"customer_id": customer_id, "profile_status": "not_found_in_kyc"}
+
+
+def _risk_label_guidance(risk_label: str) -> str:
+    guidance_map = {
+        "round_amount": (
+            "Focus on integer amounts and threshold breaches. "
+            "Prefer tools that validate round-value behavior and supporting context."
+        ),
+        "structuring": (
+            "Focus on high-frequency transfers over short windows and potential split transactions. "
+            "Prefer time-window and counterparty concentration tools."
+        ),
+    }
+    return guidance_map.get(risk_label, "Focus on tools aligned with the provided risk label.")
+
+
 def _init_context_node(state: InvestigationState) -> InvestigationState:
     tx_path = Path(state["transactions_path"])
     if not tx_path.exists():
@@ -34,12 +62,22 @@ def _init_context_node(state: InvestigationState) -> InvestigationState:
 
     registry = load_registry(state["registry_path"])
     allowed_tools = get_allowed_tools(registry, state["risk_label"])
+    customer_profile = _load_customer_profile(state.get("kyc_path", "data/poc_kyc.csv"), state["customer_id"])
+    guidance = _risk_label_guidance(state["risk_label"])
 
     return {
         "allowed_tools": allowed_tools,
+        "customer_profile": customer_profile,
+        "risk_label_guidance": guidance,
         "messages": [
             SystemMessage(content="You are an AML ReAct agent. Use tools or finalize."),
-            HumanMessage(content=f"Investigate customer={state['customer_id']} risk_label={state['risk_label']}"),
+            HumanMessage(
+                content=(
+                    f"Investigate customer={state['customer_id']} risk_label={state['risk_label']}.\n"
+                    f"customer_profile={customer_profile}\n"
+                    f"risk_label_guidance={guidance}"
+                )
+            ),
         ],
         "iteration": 0,
         "done": False,
@@ -59,6 +97,8 @@ def _agent_node(state: InvestigationState) -> InvestigationState:
             action = plan_next_action_with_claude(
                 risk_label=state["risk_label"],
                 customer_id=state["customer_id"],
+                customer_profile=state.get("customer_profile", {}),
+                risk_label_guidance=state.get("risk_label_guidance", ""),
                 allowed_tools=state.get("allowed_tools", []),
                 tool_observations=state.get("tool_observations", []),
                 iteration=state.get("iteration", 0),
@@ -70,12 +110,14 @@ def _agent_node(state: InvestigationState) -> InvestigationState:
                 allowed_tools=state.get("allowed_tools", []),
                 customer_id=state["customer_id"],
                 transactions_path=state["transactions_path"],
+                risk_label=state["risk_label"],
             )
     except (LLMConfigError, ValueError, Exception):
         action = plan_next_action_mock(
             allowed_tools=state.get("allowed_tools", []),
             customer_id=state["customer_id"],
             transactions_path=state["transactions_path"],
+            risk_label=state["risk_label"],
         )
 
     if action.get("action") == "finalize":
@@ -176,6 +218,7 @@ def _observe_node(state: InvestigationState) -> InvestigationState:
         "row_count": payload.get("row_count", 0),
         "sample_txn_ids": payload.get("sample_txn_ids", []),
         "summary": payload.get("summary", ""),
+        "evidence_preview": payload.get("evidence_preview", []),
     }
     if "error" in payload:
         obs["error"] = payload["error"]
@@ -186,11 +229,12 @@ def _observe_node(state: InvestigationState) -> InvestigationState:
     all_ids = []
     for item in merged:
         all_ids.extend(item.get("sample_txn_ids", []))
+    dedup_ids = list(dict.fromkeys(all_ids))
 
     return {
         "tool_observations": merged,
         "iteration": state.get("iteration", 0) + 1,
-        "final_txn_ids": all_ids[:20],
+        "final_txn_ids": dedup_ids[:20],
     }
 
 
@@ -204,6 +248,16 @@ def _decide_node(state: InvestigationState) -> InvestigationState:
         return {"done": True, "stop_reason": f"max_iterations={max_it}"}
 
     observations = state.get("tool_observations", [])
+    if len(observations) >= 2:
+        prev = observations[-2]
+        last = observations[-1]
+        if (
+            prev.get("tool_name") == last.get("tool_name")
+            and prev.get("row_count") == last.get("row_count")
+            and prev.get("sample_txn_ids", []) == last.get("sample_txn_ids", [])
+        ):
+            return {"done": True, "stop_reason": "stable repeated observation"}
+
     if observations and observations[-1].get("row_count", 0) == 0 and cur >= 1:
         return {"done": True, "stop_reason": "no useful results"}
 

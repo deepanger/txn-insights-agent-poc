@@ -6,6 +6,7 @@ from typing import Any
 
 from anthropic import Anthropic
 from dotenv import load_dotenv
+from prompts import PLANNER_PROMPT, SUMMARY_PROMPT
 
 DEFAULT_MODEL = "claude-3-5-sonnet-20241022"
 
@@ -50,6 +51,8 @@ def plan_next_action_with_claude(
     *,
     risk_label: str,
     customer_id: str,
+    customer_profile: dict[str, Any],
+    risk_label_guidance: str,
     allowed_tools: list[str],
     tool_observations: list[dict[str, Any]],
     iteration: int,
@@ -60,27 +63,17 @@ def plan_next_action_with_claude(
     client = _get_client()
     model_name = model or os.getenv("ANTHROPIC_MODEL") or DEFAULT_MODEL
 
-    system_prompt = (
-        "You are an AML ReAct planner. "
-        "Return strict JSON only without markdown. "
-        "Schema: either tool_call or finalize."
+    rendered = PLANNER_PROMPT.format_messages(
+        risk_label=risk_label,
+        customer_id=customer_id,
+        customer_profile=customer_profile,
+        risk_label_guidance=risk_label_guidance,
+        allowed_tools=allowed_tools,
+        iteration=iteration,
+        prior_observations=tool_observations[-3:],
     )
-
-    user_prompt = f"""
-Return one JSON object in one of these forms:
-1) {{"action":"tool_call","tool_name":"...","arguments":{{...}}}}
-2) {{"action":"finalize","satisfied":true/false,"reason":"..."}}
-
-Constraints:
-- tool_name must be one of: {allowed_tools}
-- Keep arguments safe and simple
-
-Context:
-- risk_label: {risk_label}
-- customer_id: {customer_id}
-- iteration: {iteration}
-- prior_observations: {tool_observations[-3:]}
-""".strip()
+    system_prompt = rendered[0].content
+    user_prompt = rendered[1].content
 
     resp = client.messages.create(
         model=model_name,
@@ -107,8 +100,17 @@ Context:
     return action
 
 
-def plan_next_action_mock(allowed_tools: list[str], customer_id: str, transactions_path: str) -> dict[str, Any]:
-    tool_name = allowed_tools[0] if allowed_tools else "tool_round_amount_txn"
+def plan_next_action_mock(
+    allowed_tools: list[str],
+    customer_id: str,
+    transactions_path: str,
+    risk_label: str,
+) -> dict[str, Any]:
+    preferred = {
+        "round_amount": "tool_round_amount_txn",
+        "structuring": "tool_time_window_txn",
+    }.get(risk_label)
+    tool_name = preferred if preferred in allowed_tools else (allowed_tools[0] if allowed_tools else "tool_round_amount_txn")
     return {
         "action": "tool_call",
         "tool_name": tool_name,
@@ -143,29 +145,15 @@ def summarize_report_with_claude(
     client = _get_client()
     model_name = model or os.getenv("ANTHROPIC_MODEL") or DEFAULT_MODEL
 
-    system_prompt = (
-        "You are an AML investigation assistant. "
-        "Write a concise human-readable report. "
-        "Only cite txn_id from provided candidate_txn_ids."
+    rendered = SUMMARY_PROMPT.format_messages(
+        customer_id=customer_id,
+        risk_label=risk_label,
+        candidate_txn_ids=candidate_txn_ids,
+        tool_observations=tool_observations,
+        transcript=transcript[-12:],
     )
-    user_prompt = f"""
-Generate a report with sections:
-1) Investigation Scope
-2) Key Findings
-3) Evidence (must include real txn_id)
-4) Conclusion
-
-Context:
-- customer_id: {customer_id}
-- risk_label: {risk_label}
-- candidate_txn_ids: {candidate_txn_ids}
-- tool_observations: {tool_observations}
-- transcript: {transcript[-12:]}
-
-Rules:
-- If no suspicious evidence, state no anomaly.
-- Do not invent txn_id outside candidate_txn_ids.
-""".strip()
+    system_prompt = rendered[0].content
+    user_prompt = rendered[1].content
 
     resp = client.messages.create(
         model=model_name,
@@ -189,17 +177,52 @@ def summarize_report_mock(
     candidate_txn_ids: list[str],
 ) -> str:
     total_rows = sum(int(o.get("row_count", 0)) for o in tool_observations)
+    unique_txn_ids = list(dict.fromkeys(candidate_txn_ids))
+    lines: list[str] = []
+
+    lines.append("## Investigation Scope")
+    lines.append(f"- customer_id: {customer_id}")
+    lines.append(f"- risk_label: {risk_label}")
+    lines.append(f"- total_tool_calls: {len(tool_observations)}")
+
+    lines.append("")
+    lines.append("## Iteration Findings")
+    if not tool_observations:
+        lines.append("- No tool calls executed.")
+    else:
+        for obs in tool_observations:
+            it = obs.get("iteration")
+            tool_name = obs.get("tool_name")
+            row_count = obs.get("row_count", 0)
+            args = obs.get("args", {})
+            sample_ids = obs.get("sample_txn_ids", [])
+            evidence_preview = obs.get("evidence_preview", [])
+            lines.append(
+                f"- Iteration {it}: tool={tool_name}, row_count={row_count}, "
+                f"sample_txn_ids={sample_ids}, args={args}"
+            )
+            if tool_name == "tool_round_amount_txn" and row_count > 0:
+                threshold = args.get("min_amount", 1000)
+                lines.append(
+                    f"  - Why suspicious: amount is an integer and amount >= {threshold}."
+                )
+            if evidence_preview:
+                lines.append(f"  - Evidence preview: {evidence_preview}")
+
+    lines.append("")
+    lines.append("## Evidence")
     if total_rows == 0:
-        return (
-            f"Investigation Scope: customer={customer_id}, risk_label={risk_label}\n"
-            "Key Findings: no suspicious evidence found across tool calls.\n"
-            "Evidence: none.\n"
-            "Conclusion: no anomaly."
-        )
-    cited = candidate_txn_ids[:5]
-    return (
-        f"Investigation Scope: customer={customer_id}, risk_label={risk_label}\n"
-        f"Key Findings: suspicious signals detected in {len(tool_observations)} tool calls.\n"
-        f"Evidence: cited txn_id={cited}\n"
-        "Conclusion: escalate for analyst review."
-    )
+        lines.append("- No suspicious transactions identified.")
+        lines.append("")
+        lines.append("## Conclusion")
+        lines.append("- No anomaly detected for current label.")
+        return "\n".join(lines)
+
+    cited = unique_txn_ids[:10]
+    lines.append(f"- Cited txn_id: {cited}")
+    lines.append(f"- Total suspicious rows across calls: {total_rows}")
+    lines.append("")
+    lines.append("## Conclusion")
+    lines.append("- Suspicious signals detected under current risk label.")
+    lines.append("- Recommend analyst review and cross-check counterparties/time windows.")
+    return "\n".join(lines)

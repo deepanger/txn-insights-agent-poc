@@ -16,6 +16,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--risk-label", required=True, help="Single risk label per run")
     parser.add_argument("--registry", default="tool_registry.yaml", help="Tool registry path")
     parser.add_argument("--transactions", default="data/poc_transactions.csv", help="Transactions CSV path")
+    parser.add_argument("--kyc", default="data/poc_kyc.csv", help="KYC CSV path")
     parser.add_argument("--use-llm", action="store_true", help="Use Claude planner via dotenv config")
     parser.add_argument("--llm-model", default=None, help="Override Claude model")
     parser.add_argument("--env-file", default=".env", help="dotenv file path")
@@ -32,6 +33,7 @@ def main() -> None:
         "risk_label": args.risk_label,
         "registry_path": args.registry,
         "transactions_path": str(Path(args.transactions)),
+        "kyc_path": str(Path(args.kyc)),
         "use_llm": args.use_llm,
         "llm_model": args.llm_model,
         "env_file": args.env_file,

@@ -12,6 +12,7 @@ class InvestigationState(TypedDict, total=False):
     risk_label: str
     registry_path: str
     transactions_path: str
+    kyc_path: str
     use_llm: bool
     llm_model: str | None
     env_file: str
@@ -23,6 +24,8 @@ class InvestigationState(TypedDict, total=False):
     iteration: int
     done: bool
     allowed_tools: list[str]
+    customer_profile: dict[str, Any]
+    risk_label_guidance: str
     stop_reason: str
     last_error: str
 
