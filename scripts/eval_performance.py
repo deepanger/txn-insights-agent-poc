@@ -7,6 +7,7 @@ import argparse
 import csv
 import json
 import sys
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -31,6 +32,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--llm-model", default=None, help="override llm model")
     parser.add_argument("--env-file", default=".env", help="dotenv path")
     parser.add_argument("--output-dir", default="data/perf", help="output directory")
+    parser.add_argument("--run-name", default=None, help="optional run folder name under output-dir")
     parser.add_argument("--use-llm", action="store_true", help="use llm planner")
     parser.add_argument("--no-llm", action="store_true", help="disable llm planner")
     parser.set_defaults(use_llm=True)
@@ -50,6 +52,15 @@ def _resolve_input_path(path: str) -> Path:
     if p.is_absolute():
         return p
     return (ROOT / p).resolve()
+
+
+def _default_run_name() -> str:
+    return f"run_{datetime.now().strftime('%Y%m%d_%H%M%S')}"
+
+
+def _output_paths(output_dir: str, run_name: str) -> tuple[Path, Path]:
+    base = Path(output_dir)
+    return base / run_name, base / "latest"
 
 
 def _truth_for_label(row: dict[str, str], risk_label: str) -> int:
@@ -267,9 +278,12 @@ def main() -> None:
         "total_runs": len(run_rows),
     }
 
-    out_dir = Path(args.output_dir)
+    run_name = args.run_name.strip() if args.run_name else _default_run_name()
+    run_dir, latest_dir = _output_paths(args.output_dir, run_name)
+    run_dir.mkdir(parents=True, exist_ok=True)
+    latest_dir.mkdir(parents=True, exist_ok=True)
     _write_csv(
-        out_dir / "run_results.csv",
+        run_dir / "run_results.csv",
         [
             "customer_id",
             "risk_label",
@@ -285,7 +299,7 @@ def main() -> None:
         run_rows,
     )
     _write_csv(
-        out_dir / "metrics_by_label.csv",
+        run_dir / "metrics_by_label.csv",
         [
             "risk_label",
             "tp",
@@ -303,11 +317,17 @@ def main() -> None:
         ],
         by_label_rows,
     )
-    (out_dir / "metrics_overall.json").write_text(json.dumps(overall, indent=2), encoding="utf-8")
+    (run_dir / "metrics_overall.json").write_text(json.dumps(overall, indent=2), encoding="utf-8")
     report = _build_report(run_rows, by_label_map, overall)
-    (out_dir / "report.md").write_text(report, encoding="utf-8")
+    (run_dir / "report.md").write_text(report, encoding="utf-8")
 
-    print(f"output_dir={out_dir}")
+    for name in ["run_results.csv", "metrics_by_label.csv", "metrics_overall.json", "report.md"]:
+        (latest_dir / name).write_text((run_dir / name).read_text(encoding="utf-8"), encoding="utf-8")
+    (Path(args.output_dir) / "LATEST_RUN").write_text(f"{run_name}\n", encoding="utf-8")
+
+    print(f"output_dir={run_dir}")
+    print(f"latest_dir={latest_dir}")
+    print(f"run_name={run_name}")
     print(f"total_runs={len(run_rows)}")
     print(f"risk_labels={risk_labels}")
     print(f"micro_f1={overall['micro_f1']}")

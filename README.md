@@ -110,10 +110,17 @@ uv run python scripts/eval_performance.py \
 ```
 
 输出文件：
-- `data/perf/run_results.csv`
-- `data/perf/metrics_by_label.csv`
-- `data/perf/metrics_overall.json`
-- `data/perf/report.md`
+- `data/perf/run_YYYYMMDD_HHMMSS/run_results.csv`
+- `data/perf/run_YYYYMMDD_HHMMSS/metrics_by_label.csv`
+- `data/perf/run_YYYYMMDD_HHMMSS/metrics_overall.json`
+- `data/perf/run_YYYYMMDD_HHMMSS/report.md`
+- `data/perf/latest/*`（最新一次运行结果快照）
+- `data/perf/LATEST_RUN`（记录最新 run 目录名）
+
+可选指定运行名（避免覆盖并便于追踪）：
+```bash
+uv run python scripts/eval_performance.py --output-dir data/perf --run-name exp_round_struct_v1
+```
 
 评估 Notebook：
 - `notebooks/performance_eval.ipynb`（一键运行评估并查看指标、混淆矩阵、错误样本）

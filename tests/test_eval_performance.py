@@ -1,6 +1,13 @@
 from pathlib import Path
 
-from scripts.eval_performance import _metrics, _pred_positive, _resolve_input_path, _truth_for_label
+from scripts.eval_performance import (
+    _default_run_name,
+    _metrics,
+    _output_paths,
+    _pred_positive,
+    _resolve_input_path,
+    _truth_for_label,
+)
 
 
 def test_truth_mapping():
@@ -42,3 +49,14 @@ def test_resolve_input_path_uses_project_root_for_relative_registry():
     resolved = _resolve_input_path("tool_registry.yaml")
     expected = (Path(__file__).resolve().parents[1] / "tool_registry.yaml").resolve()
     assert resolved == expected
+
+
+def test_default_run_name_prefix():
+    run_name = _default_run_name()
+    assert run_name.startswith("run_")
+
+
+def test_output_paths_include_run_and_latest():
+    run_dir, latest_dir = _output_paths("/tmp/perf", "run_20260301_120000")
+    assert run_dir == Path("/tmp/perf") / "run_20260301_120000"
+    assert latest_dir == Path("/tmp/perf") / "latest"
