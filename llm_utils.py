@@ -2,16 +2,16 @@ from __future__ import annotations
 
 import json
 import os
+from urllib import error, request
 from typing import Any, Literal
 
 from dotenv import load_dotenv
-from google import genai
 from langchain_core.output_parsers import JsonOutputParser
 from pydantic import BaseModel, Field
 
 from prompts import PLANNER_PROMPT, SUMMARY_PROMPT
 
-DEFAULT_MODEL = "gemini-2.5-flash"
+DEFAULT_MODEL = "deepseek-ai/DeepSeek-V3.2"
 
 
 class LLMConfigError(Exception):
@@ -50,49 +50,15 @@ def _extract_json(text: str) -> dict[str, Any]:
     return json.loads(text[start : end + 1])
 
 
-def _get_client() -> genai.Client:
-    api_key = os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY")
+def _get_api_config() -> tuple[str, str]:
+    api_key = os.getenv("SILICONFLOW_API_KEY")
     if not api_key:
-        raise LLMConfigError("missing GEMINI_API_KEY or GOOGLE_API_KEY (set in .env)")
-    base_url = os.getenv("GEMINI_BASE_URL")
-    # Explicit proxy support: prefer GEMINI_PROXY, fallback to common proxy env vars.
-    proxy = (
-        os.getenv("GEMINI_PROXY")
-        or os.getenv("HTTPS_PROXY")
-        or os.getenv("HTTP_PROXY")
-        or os.getenv("ALL_PROXY")
-    )
-    http_options: dict[str, Any] = {}
-    if base_url:
-        http_options["base_url"] = base_url
-    if proxy:
-        http_options["client_args"] = {"proxy": proxy}
-        http_options["async_client_args"] = {"proxy": proxy}
-    if http_options:
-        return genai.Client(api_key=api_key, http_options=http_options)
-    return genai.Client(api_key=api_key)
+        raise LLMConfigError("missing SILICONFLOW_API_KEY (set in .env)")
+    base_url = os.getenv("SILICONFLOW_BASE_URL", "https://api.siliconflow.cn/v1").rstrip("/")
+    return api_key, base_url
 
 
-def _extract_text_from_response(resp: Any) -> str:
-    text = getattr(resp, "text", None)
-    if text and str(text).strip():
-        return str(text).strip()
-
-    chunks: list[str] = []
-    for c in getattr(resp, "candidates", []) or []:
-        content = getattr(c, "content", None)
-        parts = getattr(content, "parts", None) if content else None
-        for p in parts or []:
-            t = getattr(p, "text", None)
-            if t:
-                chunks.append(str(t))
-    out = "\n".join(chunks).strip()
-    if not out:
-        raise ValueError(f"gemini response missing text: {resp}")
-    return out
-
-
-def _gemini_generate_text(
+def _chat_completions_generate_text(
     *,
     system_prompt: str,
     user_prompt: str,
@@ -100,25 +66,47 @@ def _gemini_generate_text(
     max_output_tokens: int,
     temperature: float,
 ) -> str:
-    client = _get_client()
-    prompt = (
-        "[System Instructions]\n"
-        f"{system_prompt}\n\n"
-        "[User Request]\n"
-        f"{user_prompt}"
+    api_key, base_url = _get_api_config()
+    url = f"{base_url}/chat/completions"
+    payload = {
+        "model": model_name,
+        "messages": [
+            {"role": "system", "content": system_prompt},
+            {"role": "user", "content": user_prompt},
+        ],
+        "temperature": temperature,
+        "max_tokens": max_output_tokens,
+    }
+    req = request.Request(
+        url=url,
+        data=json.dumps(payload).encode("utf-8"),
+        method="POST",
+        headers={
+            "Content-Type": "application/json",
+            "Authorization": f"Bearer {api_key}",
+        },
     )
     try:
-        resp = client.models.generate_content(
-            model=model_name,
-            contents=prompt,
-            config={
-                "temperature": temperature,
-                "max_output_tokens": max_output_tokens,
-            },
-        )
+        with request.urlopen(req, timeout=60) as resp:
+            body = resp.read().decode("utf-8")
+    except error.HTTPError as e:
+        detail = e.read().decode("utf-8", errors="ignore")
+        raise ValueError(f"chat completions request failed: HTTP {e.code} {detail}") from e
     except Exception as e:
-        raise ValueError(f"gemini request failed: {e}") from e
-    return _extract_text_from_response(resp)
+        raise ValueError(f"chat completions request failed: {e}") from e
+
+    try:
+        data = json.loads(body)
+    except Exception as e:
+        raise ValueError(f"invalid chat completions response JSON: {body}") from e
+
+    choices = data.get("choices") or []
+    if not choices:
+        raise ValueError(f"chat completions response missing choices: {data}")
+    content = ((choices[0] or {}).get("message") or {}).get("content")
+    if isinstance(content, str) and content.strip():
+        return content.strip()
+    raise ValueError(f"chat completions response missing text content: {data}")
 
 
 def plan_next_action_with_llm(
@@ -138,7 +126,7 @@ def plan_next_action_with_llm(
     env_file: str = ".env",
 ) -> dict[str, Any]:
     load_env(env_file)
-    model_name = model or os.getenv("GEMINI_MODEL") or DEFAULT_MODEL
+    model_name = model or os.getenv("SILICONFLOW_MODEL") or DEFAULT_MODEL
 
     rendered = PLANNER_PROMPT.format_messages(
         risk_label=risk_label,
@@ -157,7 +145,7 @@ def plan_next_action_with_llm(
     system_prompt = rendered[0].content
     user_prompt = rendered[1].content
 
-    raw_text = _gemini_generate_text(
+    raw_text = _chat_completions_generate_text(
         system_prompt=system_prompt,
         user_prompt=user_prompt,
         model_name=model_name,
@@ -235,7 +223,7 @@ def summarize_report_with_llm(
     env_file: str = ".env",
 ) -> str:
     load_env(env_file)
-    model_name = model or os.getenv("GEMINI_MODEL") or DEFAULT_MODEL
+    model_name = model or os.getenv("SILICONFLOW_MODEL") or DEFAULT_MODEL
 
     rendered = SUMMARY_PROMPT.format_messages(
         customer_id=customer_id,
@@ -247,7 +235,7 @@ def summarize_report_with_llm(
     system_prompt = rendered[0].content
     user_prompt = rendered[1].content
 
-    return _gemini_generate_text(
+    return _chat_completions_generate_text(
         system_prompt=system_prompt,
         user_prompt=user_prompt,
         model_name=model_name,
