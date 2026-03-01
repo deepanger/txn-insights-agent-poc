@@ -7,6 +7,7 @@ from scripts.eval_performance import (
     _pred_positive,
     _resolve_input_path,
     _truth_for_label,
+    parse_args,
 )
 
 
@@ -60,3 +61,12 @@ def test_output_paths_include_run_and_latest():
     run_dir, latest_dir = _output_paths("/tmp/perf", "run_20260301_120000")
     assert run_dir == Path("/tmp/perf") / "run_20260301_120000"
     assert latest_dir == Path("/tmp/perf") / "latest"
+
+
+def test_parse_args_supports_log_level(monkeypatch):
+    monkeypatch.setattr(
+        "sys.argv",
+        ["eval_performance.py", "--log-level", "DEBUG"],
+    )
+    args = parse_args()
+    assert args.log_level == "DEBUG"

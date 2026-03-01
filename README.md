@@ -106,7 +106,8 @@ uv run python scripts/eval_performance.py \
   --risk-labels round_amount,structuring \
   --use-llm \
   --allow-free-sql \
-  --output-dir data/perf
+  --output-dir data/perf \
+  --log-level INFO
 ```
 
 输出文件：
@@ -120,6 +121,11 @@ uv run python scripts/eval_performance.py \
 可选指定运行名（避免覆盖并便于追踪）：
 ```bash
 uv run python scripts/eval_performance.py --output-dir data/perf --run-name exp_round_struct_v1
+```
+
+查看更详细进度日志：
+```bash
+uv run python scripts/eval_performance.py --output-dir data/perf --log-level DEBUG
 ```
 
 评估 Notebook：

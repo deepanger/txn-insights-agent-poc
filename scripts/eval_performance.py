@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import csv
 import json
+import logging
 import sys
 from datetime import datetime
 from pathlib import Path
@@ -17,6 +18,8 @@ if str(ROOT) not in sys.path:
 
 from graph import run_investigation
 from state import InvestigationState
+
+logger = logging.getLogger(__name__)
 
 
 def parse_args() -> argparse.Namespace:
@@ -33,6 +36,12 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--env-file", default=".env", help="dotenv path")
     parser.add_argument("--output-dir", default="data/perf", help="output directory")
     parser.add_argument("--run-name", default=None, help="optional run folder name under output-dir")
+    parser.add_argument(
+        "--log-level",
+        default="INFO",
+        choices=["DEBUG", "INFO", "WARNING", "ERROR"],
+        help="logging verbosity",
+    )
     parser.add_argument("--use-llm", action="store_true", help="use llm planner")
     parser.add_argument("--no-llm", action="store_true", help="disable llm planner")
     parser.set_defaults(use_llm=True)
@@ -179,6 +188,10 @@ def _micro_metrics(label_metrics: list[dict[str, float | int]]) -> tuple[float, 
 
 def main() -> None:
     args = parse_args()
+    logging.basicConfig(
+        level=getattr(logging, args.log_level, logging.INFO),
+        format="%(asctime)s %(levelname)s %(name)s - %(message)s",
+    )
     if args.no_llm:
         args.use_llm = False
 
@@ -201,6 +214,7 @@ def main() -> None:
         if not truth_row:
             continue
         for risk_label in risk_labels:
+            logger.info("eval start customer_id=%s risk_label=%s", customer_id, risk_label)
             state: InvestigationState = {
                 "customer_id": customer_id,
                 "risk_label": risk_label,
@@ -219,6 +233,13 @@ def main() -> None:
                 observations = out.get("tool_observations", [])
                 pred = _pred_positive(observations)
                 sample_count = len({t for o in observations for t in o.get("sample_txn_ids", [])})
+                logger.info(
+                    "eval done customer_id=%s risk_label=%s status=ok iterations=%s stop_reason=%s",
+                    customer_id,
+                    risk_label,
+                    int(out.get("iteration", 0)),
+                    out.get("stop_reason", ""),
+                )
                 run_rows.append(
                     {
                         "customer_id": customer_id,
@@ -234,6 +255,7 @@ def main() -> None:
                     }
                 )
             except Exception as e:
+                logger.exception("eval failed customer_id=%s risk_label=%s error=%s", customer_id, risk_label, e)
                 run_rows.append(
                     {
                         "customer_id": customer_id,
