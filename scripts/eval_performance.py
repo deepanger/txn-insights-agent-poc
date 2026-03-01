@@ -128,6 +128,17 @@ def _write_csv(path: Path, fieldnames: list[str], rows: list[dict[str, Any]]) ->
             w.writerow(row)
 
 
+def _json_dumps(obj: Any) -> str:
+    return json.dumps(obj, ensure_ascii=False, default=str)
+
+
+def _append_jsonl(path: Path, row: dict[str, Any]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a", encoding="utf-8") as f:
+        f.write(_json_dumps(row))
+        f.write("\n")
+
+
 def _build_report(
     run_rows: list[dict[str, Any]],
     by_label: dict[str, dict[str, float | int]],
@@ -201,6 +212,20 @@ def main() -> None:
     args.eval_customers = str(_resolve_input_path(args.eval_customers))
     args.registry = str(_resolve_input_path(args.registry))
     args.env_file = str(_resolve_input_path(args.env_file))
+    run_name = args.run_name.strip() if args.run_name else _default_run_name()
+    run_dir, latest_dir = _output_paths(args.output_dir, run_name)
+    run_dir.mkdir(parents=True, exist_ok=True)
+    latest_dir.mkdir(parents=True, exist_ok=True)
+
+    log_file = run_dir / "eval.log"
+    file_handler = logging.FileHandler(log_file, encoding="utf-8")
+    file_handler.setLevel(getattr(logging, args.log_level, logging.INFO))
+    file_handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s - %(message)s"))
+    logging.getLogger().addHandler(file_handler)
+
+    details_path = run_dir / "run_details.jsonl"
+    if details_path.exists():
+        details_path.unlink()
 
     truth_rows = _read_csv(args.truth)
     eval_rows = _read_csv(args.eval_customers)
@@ -254,6 +279,24 @@ def main() -> None:
                         "error_message": out.get("last_error", ""),
                     }
                 )
+                _append_jsonl(
+                    details_path,
+                    {
+                        "customer_id": customer_id,
+                        "risk_label": risk_label,
+                        "run_status": "ok",
+                        "summary": out.get("final_summary", ""),
+                        "report": out.get("final_report", ""),
+                        "planner_source": out.get("planner_source", ""),
+                        "planner_action": out.get("planner_action"),
+                        "stop_reason": out.get("stop_reason", ""),
+                        "tool_observations": observations,
+                        "final_txn_ids": out.get("final_txn_ids", []),
+                        "llm_trace": out.get("llm_trace", {}),
+                        "llm_traces": out.get("llm_traces", []),
+                        "investigation_output": out,
+                    },
+                )
             except Exception as e:
                 logger.exception("eval failed customer_id=%s risk_label=%s error=%s", customer_id, risk_label, e)
                 run_rows.append(
@@ -269,6 +312,24 @@ def main() -> None:
                         "run_status": "error",
                         "error_message": str(e),
                     }
+                )
+                _append_jsonl(
+                    details_path,
+                    {
+                        "customer_id": customer_id,
+                        "risk_label": risk_label,
+                        "run_status": "error",
+                        "summary": "",
+                        "report": "",
+                        "planner_source": "runtime_exception",
+                        "planner_action": {},
+                        "stop_reason": "runtime_exception",
+                        "tool_observations": [],
+                        "final_txn_ids": [],
+                        "llm_trace": {},
+                        "llm_traces": [],
+                        "error_message": str(e),
+                    },
                 )
 
     by_label_rows: list[dict[str, Any]] = []
@@ -300,10 +361,6 @@ def main() -> None:
         "total_runs": len(run_rows),
     }
 
-    run_name = args.run_name.strip() if args.run_name else _default_run_name()
-    run_dir, latest_dir = _output_paths(args.output_dir, run_name)
-    run_dir.mkdir(parents=True, exist_ok=True)
-    latest_dir.mkdir(parents=True, exist_ok=True)
     _write_csv(
         run_dir / "run_results.csv",
         [
@@ -343,7 +400,7 @@ def main() -> None:
     report = _build_report(run_rows, by_label_map, overall)
     (run_dir / "report.md").write_text(report, encoding="utf-8")
 
-    for name in ["run_results.csv", "metrics_by_label.csv", "metrics_overall.json", "report.md"]:
+    for name in ["run_results.csv", "metrics_by_label.csv", "metrics_overall.json", "report.md", "run_details.jsonl", "eval.log"]:
         (latest_dir / name).write_text((run_dir / name).read_text(encoding="utf-8"), encoding="utf-8")
     (Path(args.output_dir) / "LATEST_RUN").write_text(f"{run_name}\n", encoding="utf-8")
 

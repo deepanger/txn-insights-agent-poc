@@ -115,6 +115,8 @@ uv run python scripts/eval_performance.py \
 - `data/perf/run_YYYYMMDD_HHMMSS/metrics_by_label.csv`
 - `data/perf/run_YYYYMMDD_HHMMSS/metrics_overall.json`
 - `data/perf/run_YYYYMMDD_HHMMSS/report.md`
+- `data/perf/run_YYYYMMDD_HHMMSS/run_details.jsonl`（每个 customer+label 一条完整运行明细，含 summary/report/调用结果）
+- `data/perf/run_YYYYMMDD_HHMMSS/eval.log`（本次 eval 完整日志）
 - `data/perf/latest/*`（最新一次运行结果快照）
 - `data/perf/LATEST_RUN`（记录最新 run 目录名）
 

@@ -1,7 +1,9 @@
 from pathlib import Path
 
 from scripts.eval_performance import (
+    _append_jsonl,
     _default_run_name,
+    _json_dumps,
     _metrics,
     _output_paths,
     _pred_positive,
@@ -70,3 +72,29 @@ def test_parse_args_supports_log_level(monkeypatch):
     )
     args = parse_args()
     assert args.log_level == "DEBUG"
+
+
+def test_append_jsonl_keeps_full_content(tmp_path):
+    target = tmp_path / "run_details.jsonl"
+    row = {
+        "customer_id": "C1",
+        "summary": "full summary text",
+        "report": "full report text with newline\\nline2",
+        "nested": {"a": [1, 2, 3], "b": {"x": "y"}},
+    }
+    _append_jsonl(target, row)
+    lines = target.read_text(encoding="utf-8").splitlines()
+    assert len(lines) == 1
+    parsed = __import__("json").loads(lines[0])
+    assert parsed["summary"] == row["summary"]
+    assert parsed["report"] == row["report"]
+    assert parsed["nested"] == row["nested"]
+
+
+def test_json_dumps_handles_non_serializable():
+    class Obj:
+        def __str__(self) -> str:
+            return "obj"
+
+    text = _json_dumps({"k": Obj()})
+    assert '"k": "obj"' in text
