@@ -45,6 +45,13 @@ def _read_csv(path: str) -> list[dict[str, str]]:
         return list(csv.DictReader(f))
 
 
+def _resolve_input_path(path: str) -> Path:
+    p = Path(path).expanduser()
+    if p.is_absolute():
+        return p
+    return (ROOT / p).resolve()
+
+
 def _truth_for_label(row: dict[str, str], risk_label: str) -> int:
     if risk_label == "round_amount":
         return int(row.get("true_round_amount", "0"))
@@ -163,6 +170,13 @@ def main() -> None:
     args = parse_args()
     if args.no_llm:
         args.use_llm = False
+
+    args.transactions = str(_resolve_input_path(args.transactions))
+    args.kyc = str(_resolve_input_path(args.kyc))
+    args.truth = str(_resolve_input_path(args.truth))
+    args.eval_customers = str(_resolve_input_path(args.eval_customers))
+    args.registry = str(_resolve_input_path(args.registry))
+    args.env_file = str(_resolve_input_path(args.env_file))
 
     truth_rows = _read_csv(args.truth)
     eval_rows = _read_csv(args.eval_customers)

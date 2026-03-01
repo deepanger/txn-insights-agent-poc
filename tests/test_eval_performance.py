@@ -1,4 +1,6 @@
-from scripts.eval_performance import _metrics, _pred_positive, _truth_for_label
+from pathlib import Path
+
+from scripts.eval_performance import _metrics, _pred_positive, _resolve_input_path, _truth_for_label
 
 
 def test_truth_mapping():
@@ -35,3 +37,8 @@ def test_metrics_math():
     assert m["accuracy"] == 0.5
     assert m["planner_error_count"] == 1
 
+
+def test_resolve_input_path_uses_project_root_for_relative_registry():
+    resolved = _resolve_input_path("tool_registry.yaml")
+    expected = (Path(__file__).resolve().parents[1] / "tool_registry.yaml").resolve()
+    assert resolved == expected
