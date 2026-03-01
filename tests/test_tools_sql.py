@@ -1,4 +1,6 @@
-from tools_sql import validate_where_clause, tool_sql_query_freeform
+from pathlib import Path
+
+from tools_sql import tool_monthly_in_out_summary, tool_sql_query_freeform, validate_where_clause
 
 
 def test_validate_where_clause_allows_simple_filter():
@@ -23,3 +25,16 @@ def test_free_sql_tool_blocks_unsafe_clause():
     )
     assert out["row_count"] == 0
     assert "error" in out
+
+
+def test_monthly_summary_template_loads_outside_repo_cwd(monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    transactions = str((Path(__file__).resolve().parents[1] / "data" / "poc_transactions.csv").resolve())
+    out = tool_monthly_in_out_summary.invoke(
+        {
+            "customer_id": "100428A08",
+            "transactions_path": transactions,
+            "limit": 3,
+        }
+    )
+    assert "row_count" in out

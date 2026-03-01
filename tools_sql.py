@@ -41,10 +41,12 @@ BANNED_PATTERNS = [
     r"\*/",
 ]
 
+TEMPLATES_DIR = Path(__file__).resolve().parent / "templates"
+
 
 def _render_template(template_name: str, **kwargs: Any) -> str:
     env = Environment(
-        loader=FileSystemLoader("templates"),
+        loader=FileSystemLoader(str(TEMPLATES_DIR)),
         undefined=StrictUndefined,
         autoescape=False,
         trim_blocks=True,
