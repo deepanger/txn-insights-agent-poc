@@ -1460,7 +1460,7 @@ requires-dist = [
     { name = "google-genai", specifier = ">=1.33.0" },
     { name = "jinja2", specifier = ">=3.1.6" },
     { name = "langchain-core", specifier = ">=1.0.0" },
-    { name = "langgraph", specifier = ">=0.6.6" },
+    { name = "langgraph", specifier = ">=1.0,<2" },
     { name = "pydantic", specifier = ">=2.11.7" },
     { name = "python-dotenv", specifier = ">=1.1.1" },
     { name = "pyyaml", specifier = ">=6.0.2" },
