@@ -5,8 +5,12 @@
 3.“编写代码后，列出可能出现的问题，并建议相应的测试用例来覆盖这些问题。”
 
 4.“当发现bug时，首先要编写一个能够重现该bug的测试，然后不断修复它，直到测试通过为止。”
-4.5 做改动之后如果有必要，更新readme.md
-5.“每次我纠正你之后，就在 AGENTS.md 文件中添加一条新规则，这样就不会再发生这种情况了。”
+5.“做改动之后如果有必要，更新 readme.md。”
+6.“每次我纠正你之后，就在 AGENTS.md 文件中添加一条新规则，这样就不会再发生这种情况了。”
+7.“执行一次性导出/转换任务时，禁止在仓库根目录安装临时依赖（例如 npm/pip 工具）；必须使用临时目录或独立工具目录，避免污染 repo（如 node_modules、package.json、lock 文件）。导出脚本也必须遵守该隔离规则。”
+8.“面向业务人员输出流程图时，优先使用业务流程图（Flowchart），突出 Plan -> Act -> Observe -> Decide -> Loop/Report，隐藏技术实现细节。”
+9.“若图中中文在导出结果里显示不稳定，默认改用英文标签。”
+10.“流程图连线必须避免交叉和穿模；优先使用手工正交路由与专用通道（主流程与回环分离）。”
 ## Purpose
 This file captures the implementation-critical conventions for this repository so future agents can continue work without re-deciding architecture.
 
@@ -24,7 +28,7 @@ This file captures the implementation-critical conventions for this repository s
 - Single run investigates exactly one `risk_label`.
 - LangGraph runtime uses **ToolNode** tool execution, not custom SQL-exec nodes.
 - High-level flow:
-  - `init_context -> agent -> tools(ToolNode) -> observe -> decide -> (agent|report)`
+  - `init_context -> agent -> tools(ToolNode) -> observe -> decide -> (agent|summary)`
 - Agent output protocol (from `llm_utils.py`):
   - `{"action":"tool_call","tool_name":"...","arguments":{...}}`
   - `{"action":"finalize","satisfied":bool,"reason":"..."}`
